@@ -1,0 +1,67 @@
+name: iPhone
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  # Her yüklemede: imzasız derleme (kod derleniyor mu kontrolü + yan yükleme için .ipa)
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode projesini oluştur
+        run: brew install xcodegen && xcodegen generate
+      - name: Derle (imzasız)
+        run: |
+          xcodebuild -project GaleriTemizle.xcodeproj -target GaleriTemizle \
+            -configuration Release -sdk iphoneos SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p Payload && cp -R build/Release-iphoneos/GaleriTemizle.app Payload/
+          zip -qry GaleriTemizle-imzasiz.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GaleriTemizle-imzasiz-ipa
+          path: GaleriTemizle-imzasiz.ipa
+
+  # Elle başlatılınca: imzala ve App Store Connect'e (TestFlight) yükle.
+  # Gerekli depo sırları: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (.p8 dosyasının içeriği), TEAM_ID
+  testflight:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode projesini oluştur
+        run: brew install xcodegen && xcodegen generate
+      - name: API anahtarını yerleştir
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/keys"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+      - name: Arşivle ve yükle
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+        run: |
+          AUTH=(-allowProvisioningUpdates
+                -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_$ASC_KEY_ID.p8"
+                -authenticationKeyID "$ASC_KEY_ID"
+                -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project GaleriTemizle.xcodeproj -scheme GaleriTemizle -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/GaleriTemizle.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            "${AUTH[@]}" archive
+          cat > build/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/GaleriTemizle.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export "${AUTH[@]}"

@@ -1,0 +1,36 @@
+name: GaleriTemizle
+options:
+  bundleIdPrefix: com.oktayappdev
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  GaleriTemizle:
+    type: application
+    platform: iOS
+    scheme: {}
+    sources:
+      - GaleriTemizle
+    info:
+      path: GaleriTemizle/Info.plist
+      properties:
+        CFBundleDisplayName: Galeri Temizle
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        ITSAppUsesNonExemptEncryption: false
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        NSPhotoLibraryUsageDescription: Fotoğraf ve videolarını gösterip silmek istediklerini çöp kutusuna koyabilmem için galeri erişimi gerekiyor. Hiçbir şey internete gönderilmez.
+        PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdev.galeritemizle
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Automatic
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
