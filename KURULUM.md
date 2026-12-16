@@ -28,7 +28,7 @@ Her şey GitHub'ın bulut Mac'inde yapılır, Mac gerekmez.
 1. **App Store Connect > Kullanıcılar ve Erişim > Entegrasyonlar > App Store Connect API**: "Admin" rolüyle bir anahtar oluştur. Issuer ID'yi, Key ID'yi not al, .p8 dosyasını indir (yalnızca bir kez indirilebilir).
 2. **developer.apple.com > Membership**: Team ID'ni not al.
 3. GitHub deposunda **Settings > Secrets and variables > Actions**'a 4 sır ekle: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `TEAM_ID`, `ASC_KEY_P8` (.p8 dosyasını metin olarak aç, tamamını yapıştır). Bu bilgileri sohbete yazma.
-4. **App Store Connect > Uygulamalar > + Yeni Uygulama**: Paket kimliği `com.oktayappdev.galeritemizle` (listede yoksa önce developer.apple.com > Identifiers'dan ekle; alınmışsa başka bir kimlik seç ve project.yml'de değiştir).
+4. **App Store Connect > Uygulamalar > + Yeni Uygulama**: Paket kimliği `com.oktaybabir.galeritemizle` (listede yoksa önce developer.apple.com > Identifiers'dan ekle; alınmışsa başka bir kimlik seç ve project.yml'de değiştir).
 5. GitHub > **Actions > iPhone > Run workflow**. Derlenip imzalanır ve TestFlight'a yüklenir.
 6. iPhone'a **TestFlight** uygulamasını kur; App Store Connect > TestFlight'tan kendini dahili test kullanıcısı olarak ekle. Uygulama 90 gün çalışır, yeni sürüm yükleyince süre yenilenir.
 7. App Store'da herkese yayınlamak istersen: ekran görüntüleri, açıklama ve gizlilik politikası adresi ekleyip incelemeye gönder.
