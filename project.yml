@@ -1,6 +1,6 @@
 name: GaleriTemizle
 options:
-  bundleIdPrefix: com.oktaybabir
+  bundleIdPrefix: com.oktayappdevv
   deploymentTarget:
     iOS: "16.0"
 targets:
@@ -27,7 +27,7 @@ targets:
         PHPhotoLibraryPreventAutomaticLimitedAccessAlert: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.oktaybabir.galeritemizle
+        PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.galeritemizle
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
