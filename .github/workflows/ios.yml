@@ -59,7 +59,8 @@ jobs:
           xcodebuild -project GaleriTemizle.xcodeproj -scheme GaleriTemizle -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/GaleriTemizle.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
-            "${AUTH[@]}" archive
+            CODE_SIGNING_ALLOWED=NO archive
+          # İmzalama dışa aktarırken Apple'ın bulut sertifikasıyla yapılır (her seferinde yeni geliştirici sertifikası açılmaz)
           cat > build/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
