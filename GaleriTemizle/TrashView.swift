@@ -7,6 +7,7 @@ struct TrashView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var assets: [PHAsset] = []
     @State private var note: String?
+    @State private var totalBytes: Int64 = 0
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 3)
 
@@ -17,15 +18,15 @@ struct TrashView: View {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 18, weight: .bold))
                         .foregroundColor(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Palette.grey, in: RoundedRectangle(cornerRadius: 14))
+                        .frame(width: 40, height: 40)
                 }
                 .buttonStyle(.plain)
                 Text("Çöp kutusu (\(assets.count))")
                     .font(.system(size: 22, weight: .bold))
                 Spacer()
             }
-            Text("Geri almak istediğin fotoğraf veya videoya dokun. Videolarda ▶ işareti var.")
+            Text(assets.isEmpty ? "Geri almak istediğine dokun."
+                 : "Geri almak istediğine dokun. Hepsini silince \(formatBytes(totalBytes)) yer açılır.")
                 .font(.footnote)
                 .foregroundColor(Palette.muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -67,12 +68,22 @@ struct TrashView: View {
         r.enumerateObjects { a, _, _ in byId[a.localIdentifier] = a }
         // En son çöpe atılan en üstte.
         assets = ids.reversed().compactMap { byId[$0] }
+        updateSize()
+    }
+
+    private func updateSize() {
+        let list = assets
+        Task.detached(priority: .utility) {
+            let total = list.reduce(Int64(0)) { $0 + assetBytes($1) }
+            await MainActor.run { totalBytes = total }
+        }
     }
 
     private func restore(_ a: PHAsset) {
         g.store.forget(a.localIdentifier)
         assets.removeAll { $0.localIdentifier == a.localIdentifier }
         note = "Geri alındı"
+        updateSize()
     }
 
     private func restoreAll() {
@@ -85,6 +96,7 @@ struct TrashView: View {
     private func deleteAll() {
         let toDelete = assets
         guard !toDelete.isEmpty else { return }
+        let bytes = toDelete.reduce(Int64(0)) { $0 + assetBytes($1) }
         PHPhotoLibrary.shared().performChanges({
             PHAssetChangeRequest.deleteAssets(toDelete as NSArray)
         }) { ok, _ in
@@ -93,7 +105,8 @@ struct TrashView: View {
                     let gone = Set(toDelete.map { $0.localIdentifier })
                     g.store.setTrash(g.store.trash.filter { !gone.contains($0) })
                     assets = []
-                    note = "\(toDelete.count) öğe silindi.\nFotoğraflar > Son Silinenler'de 30 gün durur."
+                    g.addDeleted(count: toDelete.count, bytes: bytes)
+                    note = "\(toDelete.count) öğe silindi, \(formatBytes(bytes)) yer açıldı.\nFotoğraflar > Son Silinenler'de 30 gün durur."
                 }
                 // Vazgeç'e basıldıysa hiçbir şey değişmez.
             }

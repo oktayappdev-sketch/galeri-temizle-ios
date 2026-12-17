@@ -11,6 +11,9 @@ final class Gallery: ObservableObject {
     @Published private(set) var history: [PHAsset] = []
     @Published private(set) var filter: Int
     @Published private(set) var trashCount: Int
+    @Published private(set) var newestFirst: Bool
+    @Published private(set) var deletedCount: Int
+    @Published private(set) var freedBytes: Int64
     @Published private(set) var loaded = false
     @Published private(set) var images: [String: UIImage] = [:]
     @Published var toast: String?
@@ -42,6 +45,9 @@ final class Gallery: ObservableObject {
         store = s
         filter = s.filter
         trashCount = s.trash.count
+        newestFirst = s.newestFirst
+        deletedCount = s.deletedCount
+        freedBytes = s.freedBytes
         manager.allowsCachingHighQualityImages = true
     }
 
@@ -68,15 +74,16 @@ final class Gallery: ObservableObject {
 
     func reload() {
         guard canRead else { return }
+        let newest = newestFirst
         Task.detached(priority: .userInitiated) {
-            let all = Gallery.fetchAll()
+            let all = Gallery.fetchAll(newestFirst: newest)
             await MainActor.run { self.apply(all) }
         }
     }
 
-    nonisolated private static func fetchAll() -> [PHAsset] {
+    nonisolated private static func fetchAll(newestFirst: Bool) -> [PHAsset] {
         let o = PHFetchOptions()
-        o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+        o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !newestFirst)]
         o.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
                                   PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
         let r = PHAsset.fetchAssets(with: o)
@@ -87,7 +94,13 @@ final class Gallery: ObservableObject {
     }
 
     private func matches(_ a: PHAsset) -> Bool {
-        filter == 2 || (filter == 1) == (a.mediaType == .video)
+        let shot = a.mediaSubtypes.contains(.photoScreenshot)
+        switch filter {
+        case 0: return a.mediaType == .image && !shot
+        case 1: return a.mediaType == .video
+        case 3: return a.mediaType == .image && shot
+        default: return true
+        }
     }
 
     private func apply(_ all: [PHAsset]) {
@@ -132,6 +145,20 @@ final class Gallery: ObservableObject {
         filter = f
         store.filter = f
         reload()
+    }
+
+    func setNewestFirst(_ v: Bool) {
+        guard v != newestFirst else { return }
+        newestFirst = v
+        store.newestFirst = v
+        reload()
+    }
+
+    /// Kalıcı silmeden sonra sayaçları günceller.
+    func addDeleted(count: Int, bytes: Int64) {
+        store.addDeleted(count: count, bytes: bytes)
+        deletedCount = store.deletedCount
+        freedBytes = store.freedBytes
     }
 
     func showKeptAgain() {
@@ -200,4 +227,18 @@ final class Gallery: ObservableObject {
             if !Task.isCancelled { toast = nil }
         }
     }
+}
+
+/// Bir öğenin telefonda kapladığı yer (bayt). İnternete çıkmaz.
+func assetBytes(_ a: PHAsset) -> Int64 {
+    PHAssetResource.assetResources(for: a).reduce(Int64(0)) { sum, r in
+        sum + ((r.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0)
+    }
+}
+
+func formatBytes(_ b: Int64) -> String {
+    let f = ByteCountFormatter()
+    f.countStyle = .file
+    f.allowedUnits = [.useMB, .useGB]
+    return f.string(fromByteCount: b)
 }

@@ -11,10 +11,25 @@ final class Store {
         trash = defaults.stringArray(forKey: "trash") ?? []
     }
 
-    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi
+    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi, 3 = Ekran görüntüsü
     var filter: Int {
         get { defaults.integer(forKey: "filter") }
         set { defaults.set(newValue, forKey: "filter") }
+    }
+
+    /// true: en yeniden başla, false: en eskiden başla
+    var newestFirst: Bool {
+        get { defaults.object(forKey: "newestFirst") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "newestFirst") }
+    }
+
+    /// Şimdiye kadar kalıcı olarak silinen öğe sayısı ve açılan yer (bayt).
+    var deletedCount: Int { defaults.integer(forKey: "deletedCount") }
+    var freedBytes: Int64 { (defaults.object(forKey: "freedBytes") as? NSNumber)?.int64Value ?? 0 }
+
+    func addDeleted(count: Int, bytes: Int64) {
+        defaults.set(deletedCount + count, forKey: "deletedCount")
+        defaults.set(NSNumber(value: freedBytes + bytes), forKey: "freedBytes")
     }
 
     func keep(_ id: String) {

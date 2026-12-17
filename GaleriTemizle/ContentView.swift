@@ -17,18 +17,15 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    private let filterNames = ["Fotoğraf", "Video", "Hepsi"]
+    /// Menüde görünen sıra: (filtre no, ad)
+    private let filters: [(Int, String)] = [(0, "Fotoğraflar"), (3, "Ekran görüntüleri"), (1, "Videolar"), (2, "Hepsi")]
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Palette.bg.ignoresSafeArea()
             VStack(spacing: 0) {
                 header
-                chips
-                Text("← Sola kaydır: sil      Sağa kaydır: tut →")
-                    .font(.footnote)
-                    .foregroundColor(Palette.muted)
-                    .padding(.vertical, 10)
+                    .padding(.bottom, 12)
 
                 if !g.canRead {
                     permissionView
@@ -42,18 +39,19 @@ struct ContentView: View {
                     cardStack
                 }
 
-                if g.canRead && g.loaded && (g.current != nil || !g.history.isEmpty) {
-                    buttons.padding(.top, 16)
+                if g.canRead && g.loaded {
+                    bottomBar.padding(.top, 12)
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 8)
 
             if let t = g.toast {
                 Text(t)
                     .font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 16).padding(.vertical, 10)
                     .background(.black.opacity(0.85), in: Capsule())
-                    .padding(.bottom, 90)
+                    .padding(.bottom, 70)
                     .transition(.opacity)
                     .allowsHitTesting(false)
             }
@@ -84,49 +82,63 @@ struct ContentView: View {
     // MARK: - Üst kısım
 
     private var header: some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Galeri Temizle").font(.system(size: 24, weight: .bold))
-                Text(counterText).font(.subheadline).foregroundColor(Palette.muted)
+        HStack(alignment: .center) {
+            Menu {
+                Picker("Göster", selection: Binding(
+                    get: { g.filter },
+                    set: { f in guard !flying else { return }; stopVideo(); g.setFilter(f) }
+                )) {
+                    ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
+                }
+                Picker("Sıra", selection: Binding(
+                    get: { g.newestFirst },
+                    set: { v in guard !flying else { return }; stopVideo(); g.setNewestFirst(v) }
+                )) {
+                    Text("En yeniden başla").tag(true)
+                    Text("En eskiden başla").tag(false)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 4) {
+                        Text(filterName).font(.system(size: 20, weight: .bold))
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Palette.muted)
+                    }
+                    Text(counterText)
+                        .font(.footnote)
+                        .foregroundColor(Palette.muted)
+                }
+                .foregroundColor(.white)
             }
             Spacer()
             Button { stopVideo(); showTrash = true } label: {
-                Text("🗑  Çöp (\(g.trashCount))")
-                    .font(.system(size: 15, weight: .semibold))
+                Image(systemName: "trash")
+                    .font(.system(size: 20, weight: .regular))
                     .foregroundColor(.white)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(Palette.grey, in: RoundedRectangle(cornerRadius: 14))
+                    .frame(width: 44, height: 44)
+                    .overlay(alignment: .topTrailing) {
+                        if g.trashCount > 0 {
+                            Text("\(g.trashCount)")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Palette.red, in: Capsule())
+                                .offset(x: 2, y: 2)
+                        }
+                    }
             }
             .buttonStyle(.plain)
         }
     }
 
-    private var counterText: String {
-        guard g.canRead, g.loaded else { return " " }
-        let what = g.filter == 0 ? " fotoğraf" : g.filter == 1 ? " video" : ""
-        return "Kalan: \(g.remaining)\(what)"
+    private var filterName: String {
+        filters.first { $0.0 == g.filter }?.1 ?? "Hepsi"
     }
 
-    private var chips: some View {
-        HStack(spacing: 8) {
-            ForEach(0..<3, id: \.self) { i in
-                let on = g.filter == i
-                Button {
-                    guard !flying else { return }
-                    stopVideo()
-                    g.setFilter(i)
-                } label: {
-                    Text(filterNames[i])
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(on ? Palette.bg : .white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(on ? Color.white : Palette.grey, in: RoundedRectangle(cornerRadius: 20))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.top, 12)
+    private var counterText: String {
+        guard g.canRead, g.loaded else { return " " }
+        return "\(g.remaining) kaldı · \(g.newestFirst ? "en yeni" : "en eski") önce"
     }
 
     // MARK: - Kartlar
@@ -243,15 +255,31 @@ struct ContentView: View {
             .rotationEffect(.degrees(angle))
     }
 
-    private var buttons: some View {
-        HStack(spacing: 12) {
-            PillButton(title: "✕  Sil", color: Palette.red) { fly(-1) }
-                .opacity(g.current == nil ? 0.4 : 1)
-            PillButton(title: "↶  Geri al", color: Palette.grey) { undo() }
-                .opacity(g.history.isEmpty ? 0.4 : 1)
-            PillButton(title: "✓  Tut", color: Palette.green) { fly(1) }
-                .opacity(g.current == nil ? 0.4 : 1)
+    /// İnce alt çubuk: solda sayaç, sağda geri al.
+    private var bottomBar: some View {
+        HStack {
+            Text(statsText)
+                .font(.footnote)
+                .foregroundColor(Palette.muted)
+            Spacer()
+            Button { undo() } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 48, height: 48)
+                    .background(Palette.grey, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .opacity(g.history.isEmpty ? 0.3 : 1)
+            .disabled(g.history.isEmpty)
+            .accessibilityLabel("Geri al")
         }
+        .frame(height: 48)
+    }
+
+    private var statsText: String {
+        if g.deletedCount == 0 { return "← sil   ·   tut →" }
+        return "\(g.deletedCount) silindi · \(formatBytes(g.freedBytes)) açıldı"
     }
 
     // MARK: - Boş / izin ekranları
@@ -273,7 +301,7 @@ struct ContentView: View {
     }
 
     private var emptyText: String {
-        let what = g.filter == 0 ? "fotoğraf" : g.filter == 1 ? "video" : "fotoğraf veya video"
+        let what = ["fotoğraf", "video", "fotoğraf veya video", "ekran görüntüsü"][g.filter]
         if g.queue.isEmpty && g.history.isEmpty { return "Bakılacak \(what) yok." }
         return "Bitti! Hepsine baktın.\nSilmek istediklerin çöp kutusunda."
     }
