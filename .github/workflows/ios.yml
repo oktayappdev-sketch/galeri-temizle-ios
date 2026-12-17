@@ -27,7 +27,7 @@ jobs:
   testflight:
     if: github.event_name == 'workflow_dispatch'
     needs: build
-    runs-on: macos-26
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - name: En yeni Xcode'u seç (App Store iOS 26 SDK istiyor)
