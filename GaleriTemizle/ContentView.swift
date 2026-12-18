@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var flying = false
     @State private var cardWidth: CGFloat = 320
     @State private var showTrash = false
+    @State private var showRange = false
 
     // Ön karttaki video
     @State private var player: AVPlayer?
@@ -58,6 +59,12 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.15), value: g.toast)
         .foregroundColor(.white)
+        .sheet(isPresented: $showRange) {
+            RangeSheet(range: g.dateRange) { from, to in
+                stopVideo()
+                g.setDateRange(from: from, to: to)
+            }
+        }
         .sheet(isPresented: $showTrash, onDismiss: { g.trashChanged() }) {
             TrashView(g: g)
         }
@@ -96,6 +103,19 @@ struct ContentView: View {
                 )) {
                     Text("En yeniden başla").tag(true)
                     Text("En eskiden başla").tag(false)
+                }
+                Picker("Tarih", selection: Binding(
+                    get: { g.dateRange == nil ? 0 : 1 },
+                    set: { v in
+                        guard !flying else { return }
+                        if v == 0 { stopVideo(); g.setDateRange(from: nil, to: nil) } else { showRange = true }
+                    }
+                )) {
+                    Text("Tüm tarihler").tag(0)
+                    Text(rangeText ?? "Tarih aralığı seç…").tag(1)
+                }
+                if g.dateRange != nil {
+                    Button("Tarih aralığını değiştir…") { showRange = true }
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
@@ -138,7 +158,14 @@ struct ContentView: View {
 
     private var counterText: String {
         guard g.canRead, g.loaded else { return " " }
-        return "\(g.remaining) kaldı · \(g.newestFirst ? "en yeni" : "en eski") önce"
+        return "\(g.remaining) kaldı · " + (rangeText ?? (g.newestFirst ? "en yeni önce" : "en eski önce"))
+    }
+
+    private var rangeText: String? {
+        guard let r = g.dateRange else { return nil }
+        let f = Date.FormatStyle().day().month(.abbreviated).year()
+        let a = r.lowerBound.formatted(f), b = r.upperBound.formatted(f)
+        return a == b ? a : "\(a) – \(b)"
     }
 
     // MARK: - Kartlar
@@ -403,5 +430,46 @@ struct ContentView: View {
         playing = false
         ended = false
         loadingVideo = false
+    }
+}
+
+/// Tarih aralığı seçme penceresi: iki tarih, Uygula ve Tüm tarihler.
+struct RangeSheet: View {
+    var onApply: (Date?, Date?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var from: Date
+    @State private var to: Date
+
+    init(range: ClosedRange<Date>?, onApply: @escaping (Date?, Date?) -> Void) {
+        self.onApply = onApply
+        let now = Date()
+        _from = State(initialValue: range?.lowerBound
+                      ?? Calendar.current.date(byAdding: .month, value: -1, to: now) ?? now)
+        _to = State(initialValue: range?.upperBound ?? now)
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            Text("Tarih aralığı").font(.system(size: 20, weight: .bold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            DatePicker("Başlangıç", selection: $from, in: ...Date(), displayedComponents: .date)
+            DatePicker("Bitiş", selection: $to, in: from...max(from, Date()), displayedComponents: .date)
+            Spacer(minLength: 0)
+            PillButton(title: "Uygula", color: Palette.green) {
+                onApply(from, to)
+                dismiss()
+            }
+            Button("Tüm tarihler") {
+                onApply(nil, nil)
+                dismiss()
+            }
+            .foregroundColor(Palette.muted)
+        }
+        .padding(20)
+        .foregroundColor(.white)
+        .environment(\.locale, Locale(identifier: "tr_TR"))
+        .background(Palette.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .presentationDetents([.height(300)])
     }
 }

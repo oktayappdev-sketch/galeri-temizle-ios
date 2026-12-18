@@ -12,6 +12,7 @@ final class Gallery: ObservableObject {
     @Published private(set) var filter: Int
     @Published private(set) var trashCount: Int
     @Published private(set) var newestFirst: Bool
+    @Published private(set) var dateRange: ClosedRange<Date>?
     @Published private(set) var deletedCount: Int
     @Published private(set) var freedBytes: Int64
     @Published private(set) var loaded = false
@@ -46,6 +47,7 @@ final class Gallery: ObservableObject {
         filter = s.filter
         trashCount = s.trash.count
         newestFirst = s.newestFirst
+        dateRange = s.dateRange
         deletedCount = s.deletedCount
         freedBytes = s.freedBytes
         manager.allowsCachingHighQualityImages = true
@@ -75,17 +77,25 @@ final class Gallery: ObservableObject {
     func reload() {
         guard canRead else { return }
         let newest = newestFirst
+        let range = dateRange
         Task.detached(priority: .userInitiated) {
-            let all = Gallery.fetchAll(newestFirst: newest)
+            let all = Gallery.fetchAll(newestFirst: newest, range: range)
             await MainActor.run { self.apply(all) }
         }
     }
 
-    nonisolated private static func fetchAll(newestFirst: Bool) -> [PHAsset] {
+    nonisolated private static func fetchAll(newestFirst: Bool, range: ClosedRange<Date>?) -> [PHAsset] {
         let o = PHFetchOptions()
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !newestFirst)]
-        o.predicate = NSPredicate(format: "mediaType == %d OR mediaType == %d",
-                                  PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        let types = NSPredicate(format: "mediaType == %d OR mediaType == %d",
+                                PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
+        if let range {
+            let dates = NSPredicate(format: "creationDate >= %@ AND creationDate <= %@",
+                                    range.lowerBound as NSDate, range.upperBound as NSDate)
+            o.predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [types, dates])
+        } else {
+            o.predicate = types
+        }
         let r = PHAsset.fetchAssets(with: o)
         var out: [PHAsset] = []
         out.reserveCapacity(r.count)
@@ -151,6 +161,22 @@ final class Gallery: ObservableObject {
         guard v != newestFirst else { return }
         newestFirst = v
         store.newestFirst = v
+        reload()
+    }
+
+    /// Tarih aralığını ayarlar; günler tam alınır (başlangıç gününün başı, bitiş gününün sonu).
+    func setDateRange(from: Date?, to: Date?) {
+        var r: ClosedRange<Date>?
+        if let from, let to {
+            let cal = Calendar.current
+            let a = cal.startOfDay(for: min(from, to))
+            let endDay = cal.startOfDay(for: max(from, to))
+            let b = cal.date(byAdding: DateComponents(day: 1, second: -1), to: endDay) ?? endDay
+            r = a...b
+        }
+        guard r != dateRange else { return }
+        dateRange = r
+        store.dateRange = r
         reload()
     }
 

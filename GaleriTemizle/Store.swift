@@ -23,6 +23,24 @@ final class Store {
         set { defaults.set(newValue, forKey: "newestFirst") }
     }
 
+    /// Seçili tarih aralığı (gün başı / gün sonu dahil). nil: tüm tarihler.
+    var dateRange: ClosedRange<Date>? {
+        get {
+            guard let a = defaults.object(forKey: "rangeFrom") as? Date,
+                  let b = defaults.object(forKey: "rangeTo") as? Date, a <= b else { return nil }
+            return a...b
+        }
+        set {
+            if let r = newValue {
+                defaults.set(r.lowerBound, forKey: "rangeFrom")
+                defaults.set(r.upperBound, forKey: "rangeTo")
+            } else {
+                defaults.removeObject(forKey: "rangeFrom")
+                defaults.removeObject(forKey: "rangeTo")
+            }
+        }
+    }
+
     /// Şimdiye kadar kalıcı olarak silinen öğe sayısı ve açılan yer (bayt).
     var deletedCount: Int { defaults.integer(forKey: "deletedCount") }
     var freedBytes: Int64 { (defaults.object(forKey: "freedBytes") as? NSNumber)?.int64Value ?? 0 }
