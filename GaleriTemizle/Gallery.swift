@@ -8,11 +8,17 @@ final class Gallery: ObservableObject {
     @Published var auth: PHAuthorizationStatus = PHPhotoLibrary.authorizationStatus(for: .readWrite)
     @Published private(set) var queue: [PHAsset] = []
     @Published private(set) var pos = 0
-    @Published private(set) var history: [PHAsset] = []
+    @Published private(set) var history: [Decision] = []
     @Published private(set) var filter: Int
     @Published private(set) var trashCount: Int
-    @Published private(set) var newestFirst: Bool
+    @Published private(set) var sort: Int
     @Published private(set) var dateRange: ClosedRange<Date>?
+    @Published private(set) var sinceCleanup: Bool
+    @Published private(set) var showKept: Bool
+    @Published private(set) var lastCleanup: Date?
+    /// Bu açılışta kalıcı silinen yer (bayt).
+    @Published private(set) var sessionFreed: Int64 = 0
+    @Published private(set) var sessionDeleted = 0
     @Published private(set) var deletedCount: Int
     @Published private(set) var freedBytes: Int64
     @Published private(set) var loaded = false
@@ -46,8 +52,11 @@ final class Gallery: ObservableObject {
         store = s
         filter = s.filter
         trashCount = s.trash.count
-        newestFirst = s.newestFirst
+        sort = s.sort
         dateRange = s.dateRange
+        sinceCleanup = s.sinceCleanup
+        showKept = s.showKept
+        lastCleanup = s.lastCleanup
         deletedCount = s.deletedCount
         freedBytes = s.freedBytes
         manager.allowsCachingHighQualityImages = true
@@ -76,17 +85,34 @@ final class Gallery: ObservableObject {
 
     func reload() {
         guard canRead else { return }
-        let newest = newestFirst
-        let range = dateRange
+        let sort = sort
+        let range = effectiveRange
+        let f = filter
         Task.detached(priority: .userInitiated) {
-            let all = Gallery.fetchAll(newestFirst: newest, range: range)
-            await MainActor.run { self.apply(all) }
+            var all = Gallery.fetchAll(oldestFirst: sort == 1, range: range)
+            if sort == 2 {
+                // En büyük önce: önce filtreye uyanları ayıkla, sonra boyutlarını telefonda ölç.
+                all = all.filter { Gallery.matches($0, filter: f) }
+                let sized = all.map { ($0, assetBytes($0)) }
+                all = sized.sorted { $0.1 > $1.1 }.map { $0.0 }
+            }
+            await MainActor.run {
+                // Bu arada ayar değiştiyse eski sonucu kullanma.
+                guard self.sort == sort, self.filter == f, self.effectiveRange == range else { return }
+                self.apply(all)
+            }
         }
     }
 
-    nonisolated private static func fetchAll(newestFirst: Bool, range: ClosedRange<Date>?) -> [PHAsset] {
+    /// Kullanılan tarih aralığı: "son temizlikten beri" ya da seçilen aralık.
+    var effectiveRange: ClosedRange<Date>? {
+        if sinceCleanup, let d = lastCleanup { return d...Date.distantFuture }
+        return dateRange
+    }
+
+    nonisolated private static func fetchAll(oldestFirst: Bool, range: ClosedRange<Date>?) -> [PHAsset] {
         let o = PHFetchOptions()
-        o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: !newestFirst)]
+        o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: oldestFirst)]
         let types = NSPredicate(format: "mediaType == %d OR mediaType == %d",
                                 PHAssetMediaType.image.rawValue, PHAssetMediaType.video.rawValue)
         if let range {
@@ -103,7 +129,7 @@ final class Gallery: ObservableObject {
         return out
     }
 
-    private func matches(_ a: PHAsset) -> Bool {
+    nonisolated static func matches(_ a: PHAsset, filter: Int) -> Bool {
         let shot = a.mediaSubtypes.contains(.photoScreenshot)
         switch filter {
         case 0: return a.mediaType == .image && !shot
@@ -121,8 +147,13 @@ final class Gallery: ObservableObject {
             if clean.count != store.trash.count { store.setTrash(clean) }
         }
         let trash = Set(store.trash)
-        let kept = store.kept
-        queue = all.filter { matches($0) && !kept.contains($0.localIdentifier) && !trash.contains($0.localIdentifier) }
+        let kept = showKept ? [] : store.kept
+        let later = store.later
+        let open = all.filter {
+            Gallery.matches($0, filter: filter) && !kept.contains($0.localIdentifier) && !trash.contains($0.localIdentifier)
+        }
+        // "Sonra" denilenler en sona.
+        queue = open.filter { !later.contains($0.localIdentifier) } + open.filter { later.contains($0.localIdentifier) }
         pos = 0
         trashCount = store.trash.count
         loaded = true
@@ -131,23 +162,49 @@ final class Gallery: ObservableObject {
 
     // MARK: - Kararlar
 
-    /// dir < 0: çöpe, dir > 0: tut
-    func decide(_ dir: Int) {
+    func decide(_ kind: Decision.Kind) {
         guard let a = current else { return }
-        if dir < 0 { store.toTrash(a.localIdentifier) } else { store.keep(a.localIdentifier) }
-        history.append(a)
+        let id = a.localIdentifier
+        let wasLater = store.later.contains(id)
+        switch kind {
+        case .trash: store.toTrash(id)
+        case .keep: store.keep(id)
+        case .favorite:
+            store.keep(id)
+            if !a.isFavorite { setFavorite(a, true) }
+        case .later:
+            store.setLater(id, true)
+            queue.append(a)
+        }
+        history.append(Decision(asset: a, kind: kind, wasFavorite: a.isFavorite, wasLater: wasLater))
         pos += 1
         trashCount = store.trash.count
         prefetch()
+        if kind == .favorite { show("★ Favorilere eklendi") }
+        if kind == .later { show("Sona alındı") }
     }
 
     func undo() {
-        guard let a = history.popLast() else { return }
-        store.forget(a.localIdentifier)
-        queue.insert(a, at: pos)
+        guard let d = history.popLast() else { return }
+        let id = d.asset.localIdentifier
+        store.forget(id)
+        if d.kind == .favorite && !d.wasFavorite { setFavorite(d.asset, false) }
+        if d.kind == .later, let i = queue.lastIndex(where: { $0.localIdentifier == id }), i >= pos {
+            queue.remove(at: i)
+        }
+        store.setLater(id, d.wasLater)
+        queue.insert(d.asset, at: pos)
         trashCount = store.trash.count
         prefetch()
         show("Geri alındı")
+    }
+
+    private func setFavorite(_ a: PHAsset, _ on: Bool) {
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetChangeRequest(for: a).isFavorite = on
+        }) { ok, _ in
+            if !ok { Task { @MainActor in self.show("Favori ayarlanamadı") } }
+        }
     }
 
     func setFilter(_ f: Int) {
@@ -157,10 +214,26 @@ final class Gallery: ObservableObject {
         reload()
     }
 
-    func setNewestFirst(_ v: Bool) {
-        guard v != newestFirst else { return }
-        newestFirst = v
-        store.newestFirst = v
+    func setSort(_ v: Int) {
+        guard v != sort else { return }
+        sort = v
+        store.sort = v
+        if v == 2 { loaded = false }   // boyut ölçümü biraz sürebilir
+        reload()
+    }
+
+    func setShowKept(_ on: Bool) {
+        guard on != showKept else { return }
+        showKept = on
+        store.showKept = on
+        reload()
+    }
+
+    func setSinceCleanup(_ on: Bool) {
+        guard on != sinceCleanup else { return }
+        sinceCleanup = on
+        store.sinceCleanup = on
+        if on { dateRange = nil; store.dateRange = nil }
         reload()
     }
 
@@ -174,9 +247,11 @@ final class Gallery: ObservableObject {
             let b = cal.date(byAdding: DateComponents(day: 1, second: -1), to: endDay) ?? endDay
             r = a...b
         }
-        guard r != dateRange else { return }
+        guard r != dateRange || sinceCleanup else { return }
         dateRange = r
         store.dateRange = r
+        sinceCleanup = false
+        store.sinceCleanup = false
         reload()
     }
 
@@ -185,6 +260,9 @@ final class Gallery: ObservableObject {
         store.addDeleted(count: count, bytes: bytes)
         deletedCount = store.deletedCount
         freedBytes = store.freedBytes
+        lastCleanup = store.lastCleanup
+        sessionDeleted += count
+        sessionFreed += bytes
     }
 
     func showKeptAgain() {
@@ -267,4 +345,13 @@ func formatBytes(_ b: Int64) -> String {
     f.countStyle = .file
     f.allowedUnits = [.useMB, .useGB]
     return f.string(fromByteCount: b)
+}
+
+/// Bir kaydırma kararı (geri alma için saklanır).
+struct Decision {
+    enum Kind { case trash, keep, favorite, later }
+    let asset: PHAsset
+    let kind: Kind
+    let wasFavorite: Bool
+    let wasLater: Bool
 }

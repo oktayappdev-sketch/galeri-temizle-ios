@@ -6,11 +6,12 @@ struct ContentView: View {
     @StateObject private var g = Gallery()
     @Environment(\.scenePhase) private var phase
 
-    @State private var drag: CGFloat = 0
+    @State private var drag: CGSize = .zero
     @State private var flying = false
-    @State private var cardWidth: CGFloat = 320
+    @State private var cardSize = CGSize(width: 320, height: 520)
     @State private var showTrash = false
     @State private var showRange = false
+    @State private var showStats = false
 
     // Ön karttaki video
     @State private var player: AVPlayer?
@@ -59,6 +60,7 @@ struct ContentView: View {
         }
         .animation(.easeInOut(duration: 0.15), value: g.toast)
         .foregroundColor(.white)
+        .sheet(isPresented: $showStats) { StatsSheet(g: g) }
         .sheet(isPresented: $showRange) {
             RangeSheet(range: g.dateRange) { from, to in
                 stopVideo()
@@ -98,25 +100,37 @@ struct ContentView: View {
                     ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
                 }
                 Picker("Sıra", selection: Binding(
-                    get: { g.newestFirst },
-                    set: { v in guard !flying else { return }; stopVideo(); g.setNewestFirst(v) }
+                    get: { g.sort },
+                    set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
                 )) {
-                    Text("En yeniden başla").tag(true)
-                    Text("En eskiden başla").tag(false)
+                    Text("En yeni").tag(0)
+                    Text("En eski").tag(1)
+                    Text("En büyük").tag(2)
                 }
                 Picker("Tarih", selection: Binding(
-                    get: { g.dateRange == nil ? 0 : 1 },
+                    get: { g.sinceCleanup ? 2 : g.dateRange == nil ? 0 : 1 },
                     set: { v in
                         guard !flying else { return }
-                        if v == 0 { stopVideo(); g.setDateRange(from: nil, to: nil) } else { showRange = true }
+                        stopVideo()
+                        switch v {
+                        case 0: g.setDateRange(from: nil, to: nil); g.setSinceCleanup(false)
+                        case 2: g.setSinceCleanup(true)
+                        default: showRange = true
+                        }
                     }
                 )) {
                     Text("Tüm tarihler").tag(0)
-                    Text(rangeText ?? "Tarih aralığı seç…").tag(1)
+                    if g.lastCleanup != nil { Text("Son temizlikten beri").tag(2) }
+                    Text(rangeText ?? "Tarih seç…").tag(1)
                 }
                 if g.dateRange != nil {
-                    Button("Tarih aralığını değiştir…") { showRange = true }
+                    Button("Tarihi değiştir…") { showRange = true }
                 }
+                Divider()
+                Toggle("Tutulanlar", isOn: Binding(
+                    get: { g.showKept },
+                    set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
+                ))
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -158,7 +172,10 @@ struct ContentView: View {
 
     private var counterText: String {
         guard g.canRead, g.loaded else { return " " }
-        return "\(g.remaining) kaldı · " + (rangeText ?? (g.newestFirst ? "en yeni önce" : "en eski önce"))
+        let order = ["en yeni", "en eski", "en büyük"][min(max(g.sort, 0), 2)]
+        var parts = ["\(g.remaining) kaldı", order]
+        if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
+        return parts.joined(separator: " · ")
     }
 
     private var rangeText: String? {
@@ -173,6 +190,7 @@ struct ContentView: View {
     private var cardStack: some View {
         GeometryReader { geo in
             let w = geo.size.width
+            let size = geo.size
             ZStack {
                 if let n = g.next {
                     media(n)
@@ -180,12 +198,12 @@ struct ContentView: View {
                         .opacity(0.6)
                 }
                 if let c = g.current {
-                    frontCard(c, width: w)
+                    frontCard(c, size: size)
                 }
             }
             .frame(width: w, height: geo.size.height)
-            .onAppear { cardWidth = w }
-            .onChange(of: w) { cardWidth = $0 }
+            .onAppear { cardSize = size }
+            .onChange(of: size) { cardSize = $0 }
         }
     }
 
@@ -208,9 +226,12 @@ struct ContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 20))
     }
 
-    private func frontCard(_ c: PHAsset, width w: CGFloat) -> some View {
+    private func frontCard(_ c: PHAsset, size: CGSize) -> some View {
         let isVideo = c.mediaType == .video
-        let f = min(1, abs(drag) / (w * 0.3))
+        let w = size.width, h = size.height
+        let vertical = abs(drag.height) > abs(drag.width)
+        let fx = vertical ? 0 : min(1, abs(drag.width) / (w * 0.3))
+        let fy = vertical ? min(1, abs(drag.height) / (h * 0.2)) : 0
         return ZStack {
             media(c)
             if let p = player {
@@ -240,33 +261,49 @@ struct ContentView: View {
                     .padding(14)
             }
             stamp("TUT", Palette.green, angle: -15)
-                .opacity(drag > 0 ? f : 0)
+                .opacity(drag.width > 0 ? fx : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(24)
             stamp("SİL", Palette.red, angle: 15)
-                .opacity(drag < 0 ? f : 0)
+                .opacity(drag.width < 0 ? fx : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(24)
+            stamp("★ FAVORİ", Palette.yellow, angle: 0)
+                .opacity(drag.height < 0 ? fy : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(40)
+            stamp("SONRA", Palette.muted, angle: 0)
+                .opacity(drag.height > 0 ? fy : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(40)
         }
         .contentShape(Rectangle())
-        .offset(x: drag)
-        .rotationEffect(.degrees(Double(drag / max(w, 1) * 15)))
+        .offset(drag)
+        .rotationEffect(.degrees(vertical ? 0 : Double(drag.width / max(w, 1) * 15)))
         .onTapGesture { tapCard(c) }
         .gesture(
             DragGesture(minimumDistance: 12)
                 .onChanged { v in
-                    if !flying { drag = v.translation.width }
+                    if !flying { drag = v.translation }
                 }
                 .onEnded { v in
                     guard !flying else { return }
-                    let dx = v.translation.width
-                    let predicted = v.predictedEndTranslation.width
-                    if dx > w * 0.3 || (predicted > w * 0.8 && dx > w * 0.08) {
-                        fly(1)
-                    } else if dx < -w * 0.3 || (predicted < -w * 0.8 && dx < -w * 0.08) {
-                        fly(-1)
+                    let dx = v.translation.width, dy = v.translation.height
+                    let px = v.predictedEndTranslation.width, py = v.predictedEndTranslation.height
+                    if abs(dy) > abs(dx) {
+                        if dy < -h * 0.2 || (py < -h * 0.6 && dy < -h * 0.06) {
+                            fly(.favorite)
+                        } else if dy > h * 0.2 || (py > h * 0.6 && dy > h * 0.06) {
+                            fly(.later)
+                        } else {
+                            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = .zero }
+                        }
+                    } else if dx > w * 0.3 || (px > w * 0.8 && dx > w * 0.08) {
+                        fly(.keep)
+                    } else if dx < -w * 0.3 || (px < -w * 0.8 && dx < -w * 0.08) {
+                        fly(.trash)
                     } else {
-                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = 0 }
+                        withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = .zero }
                     }
                 }
         )
@@ -285,9 +322,13 @@ struct ContentView: View {
     /// İnce alt çubuk: solda sayaç, sağda geri al.
     private var bottomBar: some View {
         HStack {
-            Text(statsText)
-                .font(.footnote)
-                .foregroundColor(Palette.muted)
+            Button { stopVideo(); showStats = true } label: {
+                Text(statsText)
+                    .font(.footnote)
+                    .foregroundColor(Palette.muted)
+                    .frame(maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
             Spacer()
             Button { undo() } label: {
                 Image(systemName: "arrow.uturn.backward")
@@ -305,8 +346,8 @@ struct ContentView: View {
     }
 
     private var statsText: String {
-        if g.deletedCount == 0 { return "← sil   ·   tut →" }
-        return "\(g.deletedCount) silindi · \(formatBytes(g.freedBytes)) açıldı"
+        if g.deletedCount == 0 { return "← sil · tut →   ↑ favori · ↓ sonra" }
+        return "\(g.deletedCount) silindi · \(formatBytes(g.freedBytes)) açıldı  ›"
     }
 
     // MARK: - Boş / izin ekranları
@@ -360,21 +401,25 @@ struct ContentView: View {
 
     // MARK: - Eylemler
 
-    /// dir < 0: çöpe, dir > 0: tut
-    private func fly(_ dir: Int) {
+    private func fly(_ kind: Decision.Kind) {
         guard !flying, g.current != nil else { return }
         flying = true
         stopVideo()
-        withAnimation(.easeIn(duration: 0.2)) {
-            drag = CGFloat(dir) * cardWidth * 1.4
+        let target: CGSize
+        switch kind {
+        case .trash: target = CGSize(width: -cardSize.width * 1.4, height: 0)
+        case .keep: target = CGSize(width: cardSize.width * 1.4, height: 0)
+        case .favorite: target = CGSize(width: 0, height: -cardSize.height * 1.3)
+        case .later: target = CGSize(width: 0, height: cardSize.height * 1.3)
         }
+        withAnimation(.easeIn(duration: 0.2)) { drag = target }
         Task { @MainActor in
             try? await Task.sleep(nanoseconds: 200_000_000)
             var t = Transaction()
             t.disablesAnimations = true
             withTransaction(t) {
-                g.decide(dir)
-                drag = 0
+                g.decide(kind)
+                drag = .zero
             }
             flying = false
         }
@@ -471,5 +516,88 @@ struct RangeSheet: View {
         .background(Palette.bg.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .presentationDetents([.height(300)])
+    }
+}
+
+/// Sade bilgi sayfası: toplam kazanç, telefon hafızası, bu oturum, son temizlik.
+struct StatsSheet: View {
+    @ObservedObject var g: Gallery
+    @State private var free: Int64 = 0
+    @State private var total: Int64 = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 26) {
+            Text("İstatistik").font(.system(size: 22, weight: .bold))
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(formatBytes(g.freedBytes)).font(.system(size: 40, weight: .bold))
+                Text("toplam açılan yer · \(g.deletedCount) silindi")
+                    .font(.subheadline).foregroundColor(Palette.muted)
+            }
+
+            if total > 0 {
+                VStack(alignment: .leading, spacing: 8) {
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Palette.grey)
+                            Capsule().fill(Color.white)
+                                .frame(width: geo.size.width * CGFloat(max(0, min(1, Double(total - free) / Double(total)))))
+                        }
+                    }
+                    .frame(height: 8)
+                    Text("Telefon hafızası: \(formatBytes(free)) boş, toplam \(formatBytes(total))")
+                        .font(.subheadline).foregroundColor(Palette.muted)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Bu oturum").font(.headline)
+                row("Bakılan", "\(g.history.count)")
+                row("Çöpe atılan", "\(count(.trash))")
+                row("Tutulan", "\(count(.keep))")
+                row("Favori", "\(count(.favorite))")
+                row("Açılan yer", formatBytes(g.sessionFreed))
+            }
+
+            row("Son temizlik", lastText)
+
+            Spacer(minLength: 0)
+        }
+        .padding(24)
+        .foregroundColor(.white)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Palette.bg.ignoresSafeArea())
+        .preferredColorScheme(.dark)
+        .presentationDetents([.medium, .large])
+        .onAppear(perform: readStorage)
+    }
+
+    private func count(_ k: Decision.Kind) -> Int { g.history.filter { $0.kind == k }.count }
+
+    private var lastText: String {
+        guard let d = g.lastCleanup else { return "henüz yok" }
+        if Calendar.current.isDateInToday(d) { return "bugün" }
+        let f = RelativeDateTimeFormatter()
+        f.locale = Locale(identifier: "tr_TR")
+        f.unitsStyle = .full
+        return f.localizedString(for: d, relativeTo: Date())
+    }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack {
+            Text(k).foregroundColor(Palette.muted)
+            Spacer()
+            Text(v).fontWeight(.semibold)
+        }
+        .font(.body)
+    }
+
+    private func readStorage() {
+        let url = URL(fileURLWithPath: NSHomeDirectory())
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeTotalCapacityKey]
+        if let v = try? url.resourceValues(forKeys: keys) {
+            free = v.volumeAvailableCapacityForImportantUsage ?? 0
+            total = Int64(v.volumeTotalCapacity ?? 0)
+        }
     }
 }
