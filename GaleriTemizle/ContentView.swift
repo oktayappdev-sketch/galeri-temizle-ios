@@ -12,6 +12,8 @@ struct ContentView: View {
     @State private var showTrash = false
     @State private var showRange = false
     @State private var showStats = false
+    /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
+    @State private var started = false
 
     // Ön karttaki video
     @State private var player: AVPlayer?
@@ -37,12 +39,15 @@ struct ContentView: View {
                     Spacer()
                 } else if g.current == nil {
                     emptyView
+                } else if !started {
+                    startCard
                 } else {
                     cardStack
+                    infoLine
                 }
 
-                if g.canRead && g.loaded {
-                    bottomBar.padding(.top, 12)
+                if g.canRead && g.loaded && (started || g.current == nil) {
+                    bottomBar.padding(.top, 8)
                 }
             }
             .padding(.horizontal, 16)
@@ -77,6 +82,7 @@ struct ContentView: View {
                 if g.canRead && !flying { g.reload() }
             } else {
                 stopVideo()
+                if p == .background { started = false }
             }
         }
         .onChange(of: g.current?.localIdentifier) { _ in stopVideo() }
@@ -307,6 +313,35 @@ struct ContentView: View {
                     }
                 }
         )
+    }
+
+    /// Fotoğrafın altında küçük tarih · boyut satırı.
+    private var infoLine: some View {
+        var parts: [String] = []
+        if let d = g.current?.creationDate {
+            parts.append(d.formatted(Date.FormatStyle().day().month(.wide).year()))
+        }
+        if let b = g.currentBytes { parts.append(formatBytes(b)) }
+        return Text(parts.isEmpty ? " " : parts.joined(separator: " · "))
+            .font(.caption)
+            .foregroundColor(Palette.muted)
+            .padding(.top, 8)
+    }
+
+    /// Açılış kartı: fotoğraf göstermeden başlar.
+    private var startCard: some View {
+        Button { withAnimation(.easeOut(duration: 0.2)) { started = true } } label: {
+            VStack(spacing: 10) {
+                Text("Başla").font(.system(size: 28, weight: .bold))
+                Text("\(g.remaining) \(["fotoğraf", "video", "öğe", "ekran görüntüsü"][g.filter]) seni bekliyor")
+                    .font(.subheadline)
+                    .foregroundColor(Palette.muted)
+            }
+            .foregroundColor(.white)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.card, in: RoundedRectangle(cornerRadius: 20))
+        }
+        .buttonStyle(.plain)
     }
 
     private func stamp(_ text: String, _ color: Color, angle: Double) -> some View {

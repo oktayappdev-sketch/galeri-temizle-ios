@@ -19,6 +19,9 @@ final class Gallery: ObservableObject {
     /// Bu açılışta kalıcı silinen yer (bayt).
     @Published private(set) var sessionFreed: Int64 = 0
     @Published private(set) var sessionDeleted = 0
+    /// Ön karttaki öğenin boyutu (bayt), bilgi satırı için.
+    @Published private(set) var currentBytes: Int64?
+    private var bytesFor: String?
     @Published private(set) var deletedCount: Int
     @Published private(set) var freedBytes: Int64
     @Published private(set) var loaded = false
@@ -280,6 +283,15 @@ final class Gallery: ObservableObject {
 
     /// Şu anki ve sonraki iki kartı tam kalitede yükler, sonraki üçünü de önbelleğe alır.
     private func prefetch() {
+        if let c = current, bytesFor != c.localIdentifier {
+            bytesFor = c.localIdentifier
+            currentBytes = nil
+            let id = c.localIdentifier
+            Task.detached(priority: .utility) {
+                let b = assetBytes(c)
+                await MainActor.run { if self.bytesFor == id { self.currentBytes = b } }
+            }
+        }
         let window = Array(queue[min(pos, queue.count)..<min(pos + 3, queue.count)])
         let wanted = Set(window.map { $0.localIdentifier })
 
