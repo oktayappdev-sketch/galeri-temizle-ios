@@ -23,6 +23,7 @@ enum Palette {
     static let muted = Color(white: 0.62)
     static let green = Color(red: 0.18, green: 0.70, blue: 0.40)
     static let red = Color(red: 0.90, green: 0.27, blue: 0.27)
+    static let yellow = Color(red: 0.98, green: 0.78, blue: 0.25)
 }
 
 struct PillButton: View {

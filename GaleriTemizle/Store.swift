@@ -5,24 +5,86 @@ final class Store {
     private let defaults = UserDefaults.standard
     private(set) var kept: Set<String>
     private(set) var trash: [String]
+    /// "Sonra karar ver" denilenler: sıranın sonuna konur.
+    private(set) var later: Set<String>
 
     init() {
         kept = Set(defaults.stringArray(forKey: "kept") ?? [])
         trash = defaults.stringArray(forKey: "trash") ?? []
+        later = Set(defaults.stringArray(forKey: "later") ?? [])
     }
 
-    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi
+    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi, 3 = Ekran görüntüsü
     var filter: Int {
         get { defaults.integer(forKey: "filter") }
         set { defaults.set(newValue, forKey: "filter") }
     }
 
+    /// 0 = en yeni önce, 1 = en eski önce, 2 = en büyük önce
+    var sort: Int {
+        get {
+            if let v = defaults.object(forKey: "sort") as? Int { return v }
+            return (defaults.object(forKey: "newestFirst") as? Bool ?? true) ? 0 : 1
+        }
+        set { defaults.set(newValue, forKey: "sort") }
+    }
+
+    /// true: yalnızca son temizlikten sonra çekilenler
+    var sinceCleanup: Bool {
+        get { defaults.bool(forKey: "sinceCleanup") }
+        set { defaults.set(newValue, forKey: "sinceCleanup") }
+    }
+
+    /// true: daha önce tutulanlar da gösterilir
+    var showKept: Bool {
+        get { defaults.bool(forKey: "showKept") }
+        set { defaults.set(newValue, forKey: "showKept") }
+    }
+
+    /// Son kalıcı silme zamanı.
+    var lastCleanup: Date? { defaults.object(forKey: "lastCleanup") as? Date }
+
+    /// Seçili tarih aralığı (gün başı / gün sonu dahil). nil: tüm tarihler.
+    var dateRange: ClosedRange<Date>? {
+        get {
+            guard let a = defaults.object(forKey: "rangeFrom") as? Date,
+                  let b = defaults.object(forKey: "rangeTo") as? Date, a <= b else { return nil }
+            return a...b
+        }
+        set {
+            if let r = newValue {
+                defaults.set(r.lowerBound, forKey: "rangeFrom")
+                defaults.set(r.upperBound, forKey: "rangeTo")
+            } else {
+                defaults.removeObject(forKey: "rangeFrom")
+                defaults.removeObject(forKey: "rangeTo")
+            }
+        }
+    }
+
+    /// Şimdiye kadar kalıcı olarak silinen öğe sayısı ve açılan yer (bayt).
+    var deletedCount: Int { defaults.integer(forKey: "deletedCount") }
+    var freedBytes: Int64 { (defaults.object(forKey: "freedBytes") as? NSNumber)?.int64Value ?? 0 }
+
+    func addDeleted(count: Int, bytes: Int64) {
+        defaults.set(deletedCount + count, forKey: "deletedCount")
+        defaults.set(NSNumber(value: freedBytes + bytes), forKey: "freedBytes")
+        defaults.set(Date(), forKey: "lastCleanup")
+    }
+
+    func setLater(_ id: String, _ on: Bool) {
+        if on { later.insert(id) } else { later.remove(id) }
+        defaults.set(Array(later), forKey: "later")
+    }
+
     func keep(_ id: String) {
+        if later.contains(id) { setLater(id, false) }
         kept.insert(id)
         saveKept()
     }
 
     func toTrash(_ id: String) {
+        if later.contains(id) { setLater(id, false) }
         if !trash.contains(id) { trash.append(id) }
         saveTrash()
     }
