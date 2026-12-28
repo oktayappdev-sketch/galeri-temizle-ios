@@ -20,6 +20,9 @@ struct ContentView: View {
     @State private var playing = false
     @State private var ended = false
     @State private var loadingVideo = false
+    @State private var videoRequest: PHImageRequestID?
+    /// Her yeni yükleme/durdurmada artar; geç gelen eski yanıtlar yok sayılır.
+    @State private var videoToken = 0
 
     /// Menüde görünen sıra: (filtre no, ad)
     private let filters: [(Int, String)] = [(0, "Fotoğraflar"), (3, "Ekran görüntüleri"), (1, "Videolar"), (2, "Hepsi")]
@@ -220,16 +223,26 @@ struct ContentView: View {
                 Image(uiImage: img)
                     .resizable()
                     .scaledToFit()
-            } else if g.cloudOnly.contains(a.localIdentifier) {
-                Text("Bu öğe yalnızca iCloud'da.\nUygulama internet kullanmadığı için gösterilemiyor.")
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(Palette.muted)
-                    .padding(24)
-            } else {
+            } else if !g.unavailable.contains(a.localIdentifier) {
                 ProgressView()
+            }
+            if let note = loadNote(a) {
+                Text(note)
+                    .font(.footnote.weight(.semibold))
+                    .padding(.horizontal, 12).padding(.vertical, 6)
+                    .background(.black.opacity(0.6), in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(14)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    /// Fotoğraf henüz net değilse nedenini söyler.
+    private func loadNote(_ a: PHAsset) -> String? {
+        if g.downloading.contains(a.localIdentifier) { return "Net hâli yükleniyor…" }
+        guard g.unavailable.contains(a.localIdentifier) else { return nil }
+        return Gallery.allowICloud ? "Net hâli yüklenemedi" : "Aslı telefonda değil, iCloud'da"
     }
 
     private func frontCard(_ c: PHAsset, size: CGSize) -> some View {
@@ -484,20 +497,34 @@ struct ContentView: View {
         }
         loadingVideo = true
         let o = PHVideoRequestOptions()
-        o.isNetworkAccessAllowed = false
+        o.isNetworkAccessAllowed = Gallery.allowICloud
         o.deliveryMode = .automatic
-        let id = c.localIdentifier
-        PHImageManager.default().requestPlayerItem(forVideo: c, options: o) { item, _ in
+        videoToken += 1
+        let token = videoToken
+        videoRequest = PHImageManager.default().requestPlayerItem(forVideo: c, options: o) { item, info in
+            let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) == true
             Task { @MainActor in
-                guard g.current?.localIdentifier == id else { return }
-                loadingVideo = false
+                guard token == videoToken else { return }
+                videoRequest = nil
                 guard let item else {
-                    g.show("Video oynatılamadı")
+                    loadingVideo = false
+                    g.show(inCloud && !Gallery.allowICloud ? "Bu video telefonda değil, iCloud'da" : "Video yüklenemedi")
                     return
                 }
                 let p = AVPlayer(playerItem: item)
                 player = p
                 ended = false
+                // Video gerçekten hazır olana kadar yükleniyor göster.
+                while item.status == .unknown {
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                    guard token == videoToken else { return }
+                }
+                loadingVideo = false
+                guard item.status == .readyToPlay else {
+                    player = nil
+                    g.show("Video oynatılamadı")
+                    return
+                }
                 p.play()
                 playing = true
             }
@@ -505,6 +532,9 @@ struct ContentView: View {
     }
 
     private func stopVideo() {
+        videoToken += 1
+        if let r = videoRequest { PHImageManager.default().cancelImageRequest(r) }
+        videoRequest = nil
         player?.pause()
         player = nil
         playing = false
