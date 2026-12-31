@@ -38,6 +38,5 @@ final class OnizlemeTests: XCTestCase {
         shot("5-menu")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.95)).tap()
         shot("6-son")
-        print("UIORDER \(app.buttons["orderMenu"].firstMatch.label)")
     }
 }

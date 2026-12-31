@@ -10,7 +10,6 @@ struct ContentView: View {
     @State private var flying = false
     @State private var cardSize = CGSize(width: 320, height: 520)
     @State private var showTrash = false
-    @State private var showRange = false
     @State private var showStats = false
     @State private var showSettings = false
     /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
@@ -29,7 +28,7 @@ struct ContentView: View {
         ZStack(alignment: .bottom) {
             Palette.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                header.padding(.bottom, 10)
+                header.padding(.bottom, 4)
 
                 if !g.canRead {
                     permissionView
@@ -43,15 +42,13 @@ struct ContentView: View {
                     startCard
                 } else {
                     cardStack
-                    infoLine
                 }
 
                 if g.canRead && g.loaded && (started || g.current == nil) {
-                    bottomBar.padding(.top, 8)
+                    bottomBar
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 12)
 
             if let t = g.toast {
                 Text(t)
@@ -67,12 +64,6 @@ struct ContentView: View {
         .foregroundColor(.white)
         .sheet(isPresented: $showStats) { StatsSheet(g: g) }
         .sheet(isPresented: $showSettings) { SettingsSheet(g: g) }
-        .sheet(isPresented: $showRange) {
-            RangeSheet(range: g.dateRange) { from, to in
-                stopVideo()
-                g.setDateRange(from: from, to: to)
-            }
-        }
         .sheet(isPresented: $showTrash, onDismiss: { g.trashChanged() }) {
             TrashView(g: g)
         }
@@ -97,52 +88,55 @@ struct ContentView: View {
 
     // MARK: - Üst kısım
 
-    /// Tek satır: süzgeçler ve simgeler. Altında küçük "kaç kaldı · sıra" menüsü.
+    /// Tek satır: süzgeçler ve simgeler. Sıra ve tarih Ayarlar'da.
     private var header: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 14) {
-                if g.canRead {
-                    ForEach(filters, id: \.0) { f in
-                        Button {
-                            guard !flying, g.filter != f.0 else { return }
-                            stopVideo()
-                            g.setFilter(f.0)
-                        } label: { tab(f.1, on: g.filter == f.0).fixedSize() }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
-                    }
-                    albumMenu
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    Button { stopVideo(); showSettings = true } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundColor(.white)
-                            .frame(width: 38, height: 40)
-                    }
+        HStack(spacing: 14) {
+            if g.canRead {
+                ForEach(filters, id: \.0) { f in
+                    Button {
+                        guard !flying, g.filter != f.0 else { return }
+                        stopVideo()
+                        g.setFilter(f.0)
+                    } label: { tab(f.1, on: g.filter == f.0).fixedSize() }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Ayarlar")
-                    Button { stopVideo(); showTrash = true } label: {
-                        Image(systemName: "trash")
-                            .font(.system(size: 18, weight: .regular))
-                            .foregroundColor(.white)
-                            .frame(width: 38, height: 40)
-                            .overlay(alignment: .topTrailing) {
-                                if g.trashCount > 0 {
-                                    Text("\(g.trashCount)")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 5).padding(.vertical, 1)
-                                        .background(Palette.red, in: Capsule())
-                                        .offset(x: 2, y: 2)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
                 }
+                albumMenu
             }
-            if g.canRead { orderMenu }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                Button { stopVideo(); showSettings = true } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundColor(.white)
+                        .frame(width: 38, height: 40)
+                        .overlay(alignment: .topTrailing) {
+                            // Tarih süzgeci açıksa unutulmasın.
+                            if g.effectiveRange != nil {
+                                Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -4, y: 7)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ayarlar")
+                Button { stopVideo(); showTrash = true } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 18, weight: .regular))
+                        .foregroundColor(.white)
+                        .frame(width: 38, height: 40)
+                        .overlay(alignment: .topTrailing) {
+                            if g.trashCount > 0 {
+                                Text("\(g.trashCount)")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 5).padding(.vertical, 1)
+                                    .background(Palette.red, in: Capsule())
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -195,67 +189,6 @@ struct ContentView: View {
         .foregroundColor(on ? .white : Palette.muted)
         .frame(height: 40)
         .contentShape(Rectangle())
-    }
-
-    private var orderMenu: some View {
-        Menu {
-            Picker("Sıra", selection: Binding(
-                get: { g.sort },
-                set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
-            )) {
-                Text("En yeni").tag(0)
-                Text("En eski").tag(1)
-                Text("En büyük").tag(2)
-            }
-            Picker("Tarih", selection: Binding(
-                get: { g.sinceCleanup ? 2 : g.dateRange == nil ? 0 : 1 },
-                set: { v in
-                    guard !flying else { return }
-                    stopVideo()
-                    switch v {
-                    case 0: g.setDateRange(from: nil, to: nil); g.setSinceCleanup(false)
-                    case 2: g.setSinceCleanup(true)
-                    default: showRange = true
-                    }
-                }
-            )) {
-                Text("Tüm tarihler").tag(0)
-                if g.lastCleanup != nil { Text("Son temizlikten beri").tag(2) }
-                Text(rangeText ?? "Tarih seç…").tag(1)
-            }
-            if g.dateRange != nil {
-                Button("Tarihi değiştir…") { showRange = true }
-            }
-            Divider()
-            Toggle("Tutulanlar", isOn: Binding(
-                get: { g.showKept },
-                set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
-            ))
-        } label: {
-            HStack(spacing: 4) {
-                Text(orderText).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
-            }
-            .font(.footnote)
-            .foregroundColor(Palette.muted)
-            .frame(height: 26)
-            .contentShape(Rectangle())
-        }
-        .accessibilityIdentifier("orderMenu")
-    }
-
-    private var orderText: String {
-        var parts: [String] = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
-        if g.loaded { parts.insert("\(g.remaining) kaldı", at: 0) }
-        if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
-        return parts.joined(separator: " · ")
-    }
-
-    private var rangeText: String? {
-        guard let r = g.dateRange else { return nil }
-        let f = Date.FormatStyle().day().month(.abbreviated).year()
-        let a = r.lowerBound.formatted(f), b = r.upperBound.formatted(f)
-        return a == b ? a : "\(a) – \(b)"
     }
 
     // MARK: - Kartlar
@@ -382,19 +315,6 @@ struct ContentView: View {
         )
     }
 
-    /// Fotoğrafın altında küçük tarih · boyut satırı.
-    private var infoLine: some View {
-        var parts: [String] = []
-        if let d = g.current?.creationDate {
-            parts.append(d.formatted(Date.FormatStyle().day().month(.wide).year()))
-        }
-        if let b = g.currentBytes { parts.append(formatBytes(b)) }
-        return Text(parts.isEmpty ? " " : parts.joined(separator: " · "))
-            .font(.caption)
-            .foregroundColor(Palette.muted)
-            .padding(.top, 8)
-    }
-
     /// Açılış kartı: fotoğraf göstermeden başlar.
     private var startCard: some View {
         Button { withAnimation(.easeOut(duration: 0.2)) { started = true } } label: {
@@ -403,6 +323,11 @@ struct ContentView: View {
                 Text("\(g.remaining) \(["fotoğraf", "video", "öğe"][g.filter]) seni bekliyor")
                     .font(.subheadline)
                     .foregroundColor(Palette.muted)
+                if g.deletedCount == 0 {
+                    Text(swipeHint)
+                        .font(.footnote)
+                        .foregroundColor(Palette.muted)
+                }
             }
             .foregroundColor(.white)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -437,39 +362,48 @@ struct ContentView: View {
             .rotationEffect(.degrees(angle))
     }
 
-    /// İnce alt çubuk: solda sayaç, sağda geri al.
+    /// Alt satır: kaç kaldı, tarih, boyut (dokununca istatistik) ve geri al.
     private var bottomBar: some View {
         HStack {
             Button { stopVideo(); showStats = true } label: {
-                Text(statsText)
+                Text(infoText)
                     .font(.footnote)
                     .lineLimit(1)
                     .foregroundColor(Palette.muted)
                     .frame(maxHeight: .infinity)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             Spacer()
             Button { undo() } label: {
                 Image(systemName: "arrow.uturn.backward")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.system(size: 18, weight: .medium))
                     .foregroundColor(.white)
-                    .frame(width: 48, height: 48)
-                    .background(Palette.grey, in: Circle())
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .opacity(g.history.isEmpty ? 0.3 : 1)
+            .opacity(g.history.isEmpty ? 0 : 1)
             .disabled(g.history.isEmpty)
             .accessibilityLabel("Geri al")
         }
-        .frame(height: 48)
+        .padding(.leading, 4)
+        .frame(height: 44)
     }
 
-    private var statsText: String {
-        if g.deletedCount == 0 {
-            return SwipeDirection.allCases.filter { g.action($0) != .off }
-                .map { "\($0.arrow) \(g.name(g.action($0)))" }.joined(separator: " · ")
+    private var infoText: String {
+        guard let c = g.current else { return "İstatistik" }
+        var parts = ["\(g.remaining) kaldı"]
+        if let d = c.creationDate {
+            parts.append(d.formatted(Date.FormatStyle().day().month(.abbreviated).year()))
         }
-        return "\(g.deletedCount) silindi · \(formatBytes(g.freedBytes)) açıldı  ›"
+        if let b = g.currentBytes { parts.append(formatBytes(b)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private var swipeHint: String {
+        SwipeDirection.allCases.filter { g.action($0) != .off }
+            .map { "\($0.arrow) \(g.name(g.action($0)))" }.joined(separator: " · ")
     }
 
     // MARK: - Boş / izin ekranları
