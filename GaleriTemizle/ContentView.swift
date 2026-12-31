@@ -22,15 +22,16 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    /// Menüde görünen sıra: (filtre no, ad)
-    private let filters: [(Int, String)] = [(0, "Fotoğraflar"), (3, "Ekran görüntüleri"), (1, "Videolar"), (2, "Hepsi")]
+    /// Üstteki düğmelerin sırası: (filtre no, ad)
+    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (3, "Ekran g."), (2, "Hepsi")]
 
     var body: some View {
         ZStack(alignment: .bottom) {
             Palette.bg.ignoresSafeArea()
             VStack(spacing: 0) {
                 header
-                    .padding(.bottom, 12)
+                if g.canRead { filterBar.padding(.top, 4) }
+                Color.clear.frame(height: 12)
 
                 if !g.canRead {
                     permissionView
@@ -101,20 +102,6 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .center) {
             Menu {
-                Picker("Göster", selection: Binding(
-                    get: { g.filter },
-                    set: { f in guard !flying else { return }; stopVideo(); g.setFilter(f) }
-                )) {
-                    ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
-                }
-                Picker("Albüm", selection: Binding(
-                    get: { g.source },
-                    set: { v in guard !flying else { return }; stopVideo(); g.setSource(v) }
-                )) {
-                    Text("Bütün galeri").tag(String?.none)
-                    ForEach(g.albums) { a in Text(a.title).tag(String?.some(a.id)) }
-                }
-                .pickerStyle(.menu)
                 Picker("Sıra", selection: Binding(
                     get: { g.sort },
                     set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
@@ -150,12 +137,12 @@ struct ContentView: View {
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
-                        Text(filterName).font(.system(size: 20, weight: .bold))
+                        Text(remainingText).font(.system(size: 20, weight: .bold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(Palette.muted)
                     }
-                    Text(counterText)
+                    Text(orderText)
                         .font(.footnote)
                         .lineLimit(1)
                         .foregroundColor(Palette.muted)
@@ -191,15 +178,58 @@ struct ContentView: View {
         }
     }
 
-    private var filterName: String {
-        filters.first { $0.0 == g.filter }?.1 ?? "Hepsi"
+    /// Tek dokunuşla süzme: tür düğmeleri ve albüm.
+    private var filterBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(filters, id: \.0) { f in
+                    Button {
+                        guard !flying, g.filter != f.0 else { return }
+                        stopVideo()
+                        g.setFilter(f.0)
+                    } label: { chip(f.1, on: g.filter == f.0) }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(f.0 == 3 ? "Ekran görüntüsü" : f.1)
+                    .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
+                }
+                Menu {
+                    Picker("Albüm", selection: Binding(
+                        get: { g.source },
+                        set: { v in guard !flying else { return }; stopVideo(); g.setSource(v) }
+                    )) {
+                        Text("Bütün galeri").tag(String?.none)
+                        ForEach(g.albums) { a in Text(a.title).tag(String?.some(a.id)) }
+                    }
+                } label: {
+                    chip(g.source.map { shorten(g.name(.album($0))) } ?? "Albüm", on: g.source != nil, arrow: true)
+                }
+            }
+        }
     }
 
-    private var counterText: String {
+    private func shorten(_ t: String) -> String { t.count > 16 ? String(t.prefix(15)) + "…" : t }
+
+    private func chip(_ text: String, on: Bool, arrow: Bool = false) -> some View {
+        HStack(spacing: 4) {
+            Text(text)
+                .font(.system(size: 14, weight: .semibold))
+                .lineLimit(1)
+            if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
+        }
+        .foregroundColor(on ? .black : .white)
+        .padding(.horizontal, 11)
+        .frame(height: 34)
+        .background(on ? Color.white : Palette.card, in: Capsule())
+        .contentShape(Capsule())
+    }
+
+    private var remainingText: String {
+        g.canRead && g.loaded ? "\(g.remaining) kaldı" : "Galeri"
+    }
+
+    private var orderText: String {
         guard g.canRead, g.loaded else { return " " }
-        let order = ["en yeni", "en eski", "en büyük"][min(max(g.sort, 0), 2)]
-        var parts = ["\(g.remaining) kaldı", order]
-        if let s = g.source { parts.insert(g.name(.album(s)), at: 1) }
+        var parts = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
         if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
         return parts.joined(separator: " · ")
     }
