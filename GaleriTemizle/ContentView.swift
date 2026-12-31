@@ -23,8 +23,8 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    /// Menüdeki sıra: (filtre no, ad). İlk üçü üstte düğme olarak da durur.
-    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (2, "Hepsi"), (3, "Ekran görüntüsü")]
+    /// Üstteki düğmeler: (filtre no, ad). Ekran görüntüleri Albüm listesinde seçilir.
+    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (2, "Hepsi")]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -106,12 +106,6 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .center) {
             Menu {
-                Picker("Göster", selection: Binding(
-                    get: { g.filter },
-                    set: { f in guard !flying else { return }; stopVideo(); g.setFilter(f) }
-                )) {
-                    ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
-                }
                 Picker("Sıra", selection: Binding(
                     get: { g.sort },
                     set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
@@ -191,7 +185,7 @@ struct ContentView: View {
     /// Tek dokunuşla süzme: tür düğmeleri ve albüm.
     private var filterBar: some View {
         HStack(spacing: 8) {
-            ForEach(filters.prefix(3), id: \.0) { f in
+            ForEach(filters, id: \.0) { f in
                 Button {
                     guard !flying, g.filter != f.0 else { return }
                     stopVideo()
@@ -236,8 +230,6 @@ struct ContentView: View {
     private var orderText: String {
         guard g.canRead, g.loaded else { return " " }
         var parts: [String] = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
-        // Üstte düğmesi olmadığı için burada yazar.
-        if g.filter == 3 { parts.insert("Ekran görüntüsü", at: 0) }
         if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
         return parts.joined(separator: " · ")
     }
@@ -391,7 +383,7 @@ struct ContentView: View {
         Button { withAnimation(.easeOut(duration: 0.2)) { started = true } } label: {
             VStack(spacing: 10) {
                 Text("Başla").font(.system(size: 28, weight: .bold))
-                Text("\(g.remaining) \(["fotoğraf", "video", "öğe", "ekran görüntüsü"][g.filter]) seni bekliyor")
+                Text("\(g.remaining) \(["fotoğraf", "video", "öğe"][g.filter]) seni bekliyor")
                     .font(.subheadline)
                     .foregroundColor(Palette.muted)
             }
@@ -482,7 +474,7 @@ struct ContentView: View {
     }
 
     private var emptyText: String {
-        let what = ["fotoğraf", "video", "fotoğraf veya video", "ekran görüntüsü"][g.filter]
+        let what = ["fotoğraf", "video", "fotoğraf veya video"][g.filter]
         if g.queue.isEmpty && g.history.isEmpty { return "Bakılacak \(what) yok." }
         return "Bitti! Hepsine baktın.\nSilmek istediklerin çöp kutusunda."
     }

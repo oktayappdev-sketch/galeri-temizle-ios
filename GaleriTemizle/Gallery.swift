@@ -34,6 +34,11 @@ final class Gallery: ObservableObject {
     @Published private(set) var actions: [SwipeDirection: SwipeAction]
     /// Kullanıcının galeride açtığı, içine ekleme yapılabilen albümler.
     @Published private(set) var albums: [Album] = []
+    /// iPhone'un "Ekran Görüntüleri" albümü: süzgeçte seçilir, içine ekleme yapılamaz.
+    @Published private(set) var screenshots: Album?
+    /// Süzgeç listesinde görünenler.
+    var filterAlbums: [Album] { (screenshots.map { [$0] } ?? []) + albums }
+
     /// Temizlenen albümler. Boş: bütün galeri.
     @Published private(set) var sources: Set<String>
     /// Albüm temizlenirken: hangi öğe seçili albümlerin hangilerinde.
@@ -112,7 +117,7 @@ final class Gallery: ObservableObject {
             let members = fetched.1
             if sort == 2 {
                 // En büyük önce: önce filtreye uyanları ayıkla, sonra boyutlarını telefonda ölç.
-                all = all.filter { Gallery.matches($0, filter: f) }
+                all = all.filter { Gallery.matches($0, filter: f, inAlbums: !chosen.isEmpty) }
                 let sized = all.map { ($0, assetBytes($0)) }
                 all = sized.sorted { $0.1 > $1.1 }.map { $0.0 }
             }
@@ -192,14 +197,19 @@ final class Gallery: ObservableObject {
         return (out, members)
     }
 
-    nonisolated static func matches(_ a: PHAsset, filter: Int) -> Bool {
+    /// Bütün galeride "Fotoğraf" ekran görüntülerini göstermez; albüm seçiliyse içindeki her resim gösterilir.
+    nonisolated static func matches(_ a: PHAsset, filter: Int, inAlbums: Bool) -> Bool {
         let shot = a.mediaSubtypes.contains(.photoScreenshot)
         switch filter {
-        case 0: return a.mediaType == .image && !shot
+        case 0: return a.mediaType == .image && (inAlbums || !shot)
         case 1: return a.mediaType == .video
-        case 3: return a.mediaType == .image && shot
         default: return true
         }
+    }
+
+    /// Ekran görüntülerinde galerideki "tutulanlar" geçerlidir: daha önce tutulan yeniden sorulmaz.
+    private func isSeen(_ id: String, in album: String) -> Bool {
+        album == screenshots?.id ? store.kept.contains(id) : store.reviewed(in: album).contains(id)
     }
 
     private func apply(_ all: [PHAsset], members: [String: [String]], hidden: Set<String>) {
@@ -219,14 +229,14 @@ final class Gallery: ObservableObject {
             if sources.isEmpty {
                 seen = store.kept
             } else {
-                for (id, albums) in members where albums.contains(where: { store.reviewed(in: $0).contains(id) }) {
+                for (id, albums) in members where albums.contains(where: { isSeen(id, in: $0) }) {
                     seen.insert(id)
                 }
             }
         }
         let later = store.later
         let open = all.filter {
-            Gallery.matches($0, filter: filter) && !seen.contains($0.localIdentifier)
+            Gallery.matches($0, filter: filter, inAlbums: !sources.isEmpty) && !seen.contains($0.localIdentifier)
                 && !hidden.contains($0.localIdentifier) && !trash.contains($0.localIdentifier)
         }
         // "Sonra" denilenler en sona.
@@ -260,6 +270,9 @@ final class Gallery: ObservableObject {
             }
         out.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         if out != albums { albums = out }
+        let shots = PHAssetCollection.fetchAssetCollections(with: .smartAlbum, subtype: .smartAlbumScreenshots, options: nil)
+            .firstObject.map { Album(id: $0.localIdentifier, title: "Ekran görüntüsü") }
+        if shots != screenshots { screenshots = shots }
     }
 
     func name(_ a: SwipeAction) -> String {
@@ -269,7 +282,7 @@ final class Gallery: ObservableObject {
         case .favorite: return "Favori"
         case .later: return "Sonra"
         case .off: return "Kapalı"
-        case .album(let id): return albums.first { $0.id == id }?.title ?? "Albüm bulunamadı"
+        case .album(let id): return filterAlbums.first { $0.id == id }?.title ?? "Albüm bulunamadı"
         }
     }
 
@@ -400,6 +413,11 @@ final class Gallery: ObservableObject {
         guard ids != sources else { return }
         sources = ids
         store.sources = ids
+        // Ekran görüntüsü video olamaz: yalnızca o seçildiyse Fotoğraf'a geç.
+        if let shots = screenshots?.id, ids == [shots], filter == 1 {
+            filter = 0
+            store.filter = 0
+        }
         reload()
     }
 
@@ -467,7 +485,14 @@ final class Gallery: ObservableObject {
     }
 
     func showKeptAgain() {
-        if sources.isEmpty { store.clearKept() } else { sources.forEach { store.clearReviewed(in: $0) } }
+        if sources.isEmpty {
+            store.clearKept()
+        } else {
+            sources.forEach { store.clearReviewed(in: $0) }
+            if let shots = screenshots?.id {
+                store.unkeep(Set(members.filter { $0.value.contains(shots) }.keys))
+            }
+        }
         history.removeAll()
         reload()
     }

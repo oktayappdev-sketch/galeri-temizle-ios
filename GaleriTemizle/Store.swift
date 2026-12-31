@@ -15,9 +15,12 @@ final class Store {
         later = Set(defaults.stringArray(forKey: "later") ?? [])
     }
 
-    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi, 3 = Ekran görüntüsü
+    /// 0 = Fotoğraf, 1 = Video, 2 = Hepsi
     var filter: Int {
-        get { defaults.integer(forKey: "filter") }
+        get {
+            let f = defaults.integer(forKey: "filter")
+            return (0...2).contains(f) ? f : 0   // 3 eskiden ekran görüntüsüydü, artık albüm listesinde
+        }
         set { defaults.set(newValue, forKey: "filter") }
     }
 
@@ -127,6 +130,12 @@ final class Store {
         if later.contains(id) { setLater(id, false) }
         if !trash.contains(id) { trash.append(id) }
         saveTrash()
+    }
+
+    /// "Tutulanlar"dan çıkarır, yeniden gösterilsinler diye.
+    func unkeep(_ ids: Set<String>) {
+        kept.subtract(ids)
+        saveKept()
     }
 
     /// Bir kararı unutur (geri alma için).

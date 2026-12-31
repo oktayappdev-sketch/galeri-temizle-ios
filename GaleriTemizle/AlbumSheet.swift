@@ -13,7 +13,7 @@ struct AlbumSheet: View {
         _picked = State(initialValue: g.sources)
     }
 
-    private var all: Set<String> { Set(g.albums.map { $0.id }) }
+    private var all: Set<String> { Set(g.filterAlbums.map { $0.id }) }
 
     var body: some View {
         NavigationStack {
@@ -22,10 +22,10 @@ struct AlbumSheet: View {
                     row("Bütün galeri", on: picked.isEmpty) { picked = [] }
                 }
                 Section {
-                    if !g.albums.isEmpty {
+                    if !g.filterAlbums.isEmpty {
                         row("Hepsi", on: picked == all) { picked = picked == all ? [] : all }
                     }
-                    ForEach(g.albums) { a in
+                    ForEach(g.filterAlbums) { a in
                         row(a.title, on: picked.contains(a.id)) {
                             if picked.remove(a.id) == nil { picked.insert(a.id) }
                         }
