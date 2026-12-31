@@ -5,11 +5,16 @@ on:
 jobs:
   # Her yüklemede: imzasız derleme (kod derleniyor mu kontrolü + yan yükleme için .ipa)
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Xcode projesini oluştur
-        run: brew install xcodegen && xcodegen generate
+        # Hazır sürüm: brew bu Mac türünde çok uzun sürüyor.
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Derle (imzasız)
         run: |
           xcodebuild -project GaleriTemizle.xcodeproj -target GaleriTemizle \
@@ -27,7 +32,7 @@ jobs:
   testflight:
     if: github.event_name == 'workflow_dispatch'
     needs: build
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: En yeni Xcode'u seç (App Store iOS 26 SDK istiyor)
@@ -38,7 +43,12 @@ jobs:
           sudo xcode-select -s "$X"
           xcodebuild -version
       - name: Xcode projesini oluştur
-        run: brew install xcodegen && xcodegen generate
+        # Hazır sürüm: brew bu Mac türünde çok uzun sürüyor.
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: API anahtarını yerleştir
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
