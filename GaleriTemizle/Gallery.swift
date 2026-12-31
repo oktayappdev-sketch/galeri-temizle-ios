@@ -34,8 +34,10 @@ final class Gallery: ObservableObject {
     @Published private(set) var actions: [SwipeDirection: SwipeAction]
     /// Kullanıcının galeride açtığı, içine ekleme yapılabilen albümler.
     @Published private(set) var albums: [Album] = []
-    /// Temizlenen albüm. nil: bütün galeri.
-    @Published private(set) var source: String?
+    /// Temizlenen albümler. Boş: bütün galeri.
+    @Published private(set) var sources: Set<String>
+    /// Albüm temizlenirken: hangi öğe seçili albümlerin hangilerinde.
+    private var members: [String: [String]] = [:]
 
     let store: Store
     let manager = PHCachingImageManager()
@@ -61,7 +63,7 @@ final class Gallery: ObservableObject {
         let s = Store()
         store = s
         actions = Dictionary(uniqueKeysWithValues: SwipeDirection.allCases.map { ($0, s.action($0)) })
-        source = s.source
+        sources = s.sources
         filter = s.filter
         trashCount = s.trash.count
         sort = s.sort
@@ -98,30 +100,31 @@ final class Gallery: ObservableObject {
     func reload() {
         guard canRead else { return }
         loadAlbums()
-        if let id = self.source, collection(id) == nil {
-            self.source = nil
-            store.source = nil
-            show("Albüm bulunamadı, bütün galeri açıldı")
-        }
-        let source = self.source
+        dropMissingSources()
+        let chosen = sources
         let hiding = hidingAlbums
         let sort = sort
         let range = effectiveRange
         let f = filter
         Task.detached(priority: .userInitiated) {
-            var all = Gallery.fetchAll(oldestFirst: sort == 1, range: range, album: source)
+            let fetched = Gallery.fetchAll(oldestFirst: sort == 1, range: range, albums: chosen)
+            var all = fetched.0
+            let members = fetched.1
             if sort == 2 {
                 // En büyük önce: önce filtreye uyanları ayıkla, sonra boyutlarını telefonda ölç.
                 all = all.filter { Gallery.matches($0, filter: f) }
                 let sized = all.map { ($0, assetBytes($0)) }
                 all = sized.sorted { $0.1 > $1.1 }.map { $0.0 }
             }
-            let hidden = Gallery.assetIds(inAlbums: hiding)
+            // Seçili bir albüm kaydırmaya da atanmışsa içindekiler gizlenmez.
+            let hidden = Gallery.assetIds(inAlbums: hiding).filter { id in
+                !(members[id] ?? []).contains { hiding.contains($0) }
+            }
             await MainActor.run {
                 // Bu arada ayar değiştiyse eski sonucu kullanma.
                 guard self.sort == sort, self.filter == f, self.effectiveRange == range,
-                      self.source == source, self.hidingAlbums == hiding else { return }
-                self.apply(all, hidden: hidden)
+                      self.sources == chosen, self.hidingAlbums == hiding else { return }
+                self.apply(all, members: members, hidden: hidden)
             }
         }
     }
@@ -133,15 +136,13 @@ final class Gallery: ObservableObject {
     }
 
     /// İçindekiler tekrar gösterilmeyen albümler: kaydırmaya atanmış olanlar.
-    /// Atanmış bir albümün kendisi temizleniyorsa ya da "Tutulanlar" açıksa hiçbir şey gizlenmez.
+    /// "Tutulanlar" açıksa hiçbir şey gizlenmez.
     private var hidingAlbums: Set<String> {
         if showKept { return [] }
-        let assigned = Set(actions.values.compactMap { a -> String? in
+        return Set(actions.values.compactMap { a -> String? in
             if case .album(let id) = a { return id }
             return nil
         })
-        if let source, assigned.contains(source) { return [] }
-        return assigned
     }
 
     nonisolated private static func assetIds(inAlbums ids: Set<String>) -> Set<String> {
@@ -154,7 +155,8 @@ final class Gallery: ObservableObject {
         return out
     }
 
-    nonisolated private static func fetchAll(oldestFirst: Bool, range: ClosedRange<Date>?, album: String?) -> [PHAsset] {
+    nonisolated private static func fetchAll(oldestFirst: Bool, range: ClosedRange<Date>?,
+                                             albums: Set<String>) -> ([PHAsset], [String: [String]]) {
         let o = PHFetchOptions()
         o.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: oldestFirst)]
         let types = NSPredicate(format: "mediaType == %d OR mediaType == %d",
@@ -166,18 +168,28 @@ final class Gallery: ObservableObject {
         } else {
             o.predicate = types
         }
-        let r: PHFetchResult<PHAsset>
-        if let album {
-            guard let c = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [album], options: nil).firstObject
-            else { return [] }
-            r = PHAsset.fetchAssets(in: c, options: o)
-        } else {
-            r = PHAsset.fetchAssets(with: o)
+        if albums.isEmpty {
+            let r = PHAsset.fetchAssets(with: o)
+            var out: [PHAsset] = []
+            out.reserveCapacity(r.count)
+            r.enumerateObjects { a, _, _ in out.append(a) }
+            return (out, [:])
         }
+        // Birden çok albümde olan fotoğraf bir kez gösterilir.
         var out: [PHAsset] = []
-        out.reserveCapacity(r.count)
-        r.enumerateObjects { a, _, _ in out.append(a) }
-        return out
+        var members: [String: [String]] = [:]
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(albums), options: nil)
+            .enumerateObjects { c, _, _ in
+                PHAsset.fetchAssets(in: c, options: o).enumerateObjects { a, _, _ in
+                    if members[a.localIdentifier] == nil { out.append(a) }
+                    members[a.localIdentifier, default: []].append(c.localIdentifier)
+                }
+            }
+        if albums.count > 1 {
+            let dated = out.map { ($0, $0.creationDate ?? .distantPast) }
+            out = dated.sorted { oldestFirst ? $0.1 < $1.1 : $0.1 > $1.1 }.map { $0.0 }
+        }
+        return (out, members)
     }
 
     nonisolated static func matches(_ a: PHAsset, filter: Int) -> Bool {
@@ -190,7 +202,7 @@ final class Gallery: ObservableObject {
         }
     }
 
-    private func apply(_ all: [PHAsset], hidden: Set<String>) {
+    private func apply(_ all: [PHAsset], members: [String: [String]], hidden: Set<String>) {
         // Artık var olmayanları çöpten çıkar (yalnızca tam erişimde; sınırlı erişimde görünmeyenler silinmiş sayılmaz).
         // Çöpün kendisi sorgulanır: listede tarih, tür ya da albüm yüzünden görünmeyenler çöpte kalmalı.
         if auth == .authorized && !store.trash.isEmpty {
@@ -201,12 +213,21 @@ final class Gallery: ObservableObject {
             if clean.count != store.trash.count { store.setTrash(clean) }
         }
         let trash = Set(store.trash)
-        let kept = showKept ? [] : source.map { store.reviewed(in: $0) } ?? store.kept.union(hidden)
-        let inOther = source == nil ? [] : hidden
+        self.members = members
+        var seen: Set<String> = []
+        if !showKept {
+            if sources.isEmpty {
+                seen = store.kept
+            } else {
+                for (id, albums) in members where albums.contains(where: { store.reviewed(in: $0).contains(id) }) {
+                    seen.insert(id)
+                }
+            }
+        }
         let later = store.later
         let open = all.filter {
-            Gallery.matches($0, filter: filter) && !kept.contains($0.localIdentifier)
-                && !inOther.contains($0.localIdentifier) && !trash.contains($0.localIdentifier)
+            Gallery.matches($0, filter: filter) && !seen.contains($0.localIdentifier)
+                && !hidden.contains($0.localIdentifier) && !trash.contains($0.localIdentifier)
         }
         // "Sonra" denilenler en sona.
         queue = open.filter { !later.contains($0.localIdentifier) } + open.filter { later.contains($0.localIdentifier) }
@@ -299,6 +320,7 @@ final class Gallery: ObservableObject {
         let id = a.localIdentifier
         let wasLater = store.later.contains(id)
         let wasKept = store.kept.contains(id)
+        let inSources = members[id] ?? []
         let decision = UUID()
         var wasInAlbum = false
         switch kind {
@@ -322,8 +344,8 @@ final class Gallery: ObservableObject {
             queue.append(a)
         }
         history.append(Decision(id: decision, asset: a, kind: kind, wasFavorite: a.isFavorite,
-                                wasLater: wasLater, wasInAlbum: wasInAlbum, wasKept: wasKept, source: source))
-        if let source, kind != .trash, kind != .later { store.setReviewed(id, in: source, true) }
+                                wasLater: wasLater, wasInAlbum: wasInAlbum, wasKept: wasKept, inSources: inSources))
+        if kind != .trash && kind != .later { inSources.forEach { store.setReviewed(id, in: $0, true) } }
         pos += 1
         trashCount = store.trash.count
         prefetch()
@@ -355,7 +377,7 @@ final class Gallery: ObservableObject {
         store.forget(id)
         if d.wasKept { store.keep(id) }
         store.setLater(id, d.wasLater)
-        if let s = d.source { store.setReviewed(id, in: s, false) }
+        d.inSources.forEach { store.setReviewed(id, in: $0, false) }
     }
 
     private func setFavorite(_ a: PHAsset, _ on: Bool) {
@@ -373,12 +395,24 @@ final class Gallery: ObservableObject {
         reload()
     }
 
-    /// Temizlenecek albümü seçer. nil: bütün galeri.
-    func setSource(_ id: String?) {
-        guard id != source else { return }
-        source = id
-        store.source = id
+    /// Temizlenecek albümleri seçer. Boş: bütün galeri.
+    func setSources(_ ids: Set<String>) {
+        guard ids != sources else { return }
+        sources = ids
+        store.sources = ids
         reload()
+    }
+
+    /// Galeriden silinmiş albümleri seçimden çıkarır.
+    private func dropMissingSources() {
+        guard !sources.isEmpty else { return }
+        var found = Set<String>()
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: Array(sources), options: nil)
+            .enumerateObjects { c, _, _ in found.insert(c.localIdentifier) }
+        guard found != sources else { return }
+        sources = found
+        store.sources = found
+        if found.isEmpty { show("Albüm bulunamadı, bütün galeri açıldı") }
     }
 
     func setSort(_ v: Int) {
@@ -433,7 +467,7 @@ final class Gallery: ObservableObject {
     }
 
     func showKeptAgain() {
-        if let source { store.clearReviewed(in: source) } else { store.clearKept() }
+        if sources.isEmpty { store.clearKept() } else { sources.forEach { store.clearReviewed(in: $0) } }
         history.removeAll()
         reload()
     }
@@ -532,6 +566,6 @@ struct Decision {
     let wasLater: Bool
     let wasInAlbum: Bool
     let wasKept: Bool
-    /// Karar bir albüm temizlenirken verildiyse o albüm.
-    let source: String?
+    /// Karar albüm temizlenirken verildiyse, öğenin bulunduğu seçili albümler.
+    let inSources: [String]
 }

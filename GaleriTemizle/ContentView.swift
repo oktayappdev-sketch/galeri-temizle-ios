@@ -13,6 +13,7 @@ struct ContentView: View {
     @State private var showRange = false
     @State private var showStats = false
     @State private var showSettings = false
+    @State private var showAlbums = false
     /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
     @State private var started = false
 
@@ -68,6 +69,9 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.15), value: g.toast)
         .foregroundColor(.white)
         .sheet(isPresented: $showStats) { StatsSheet(g: g) }
+        .sheet(isPresented: $showAlbums) {
+            AlbumSheet(g: g) { stopVideo(); g.setSources($0) }
+        }
         .sheet(isPresented: $showSettings) { SettingsSheet(g: g) }
         .sheet(isPresented: $showRange) {
             RangeSheet(range: g.dateRange) { from, to in
@@ -192,19 +196,17 @@ struct ContentView: View {
                     .accessibilityLabel(f.0 == 3 ? "Ekran görüntüsü" : f.1)
                     .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
                 }
-                Menu {
-                    Picker("Albüm", selection: Binding(
-                        get: { g.source },
-                        set: { v in guard !flying else { return }; stopVideo(); g.setSource(v) }
-                    )) {
-                        Text("Bütün galeri").tag(String?.none)
-                        ForEach(g.albums) { a in Text(a.title).tag(String?.some(a.id)) }
-                    }
-                } label: {
-                    chip(g.source.map { shorten(g.name(.album($0))) } ?? "Albüm", on: g.source != nil, arrow: true)
+                Button { stopVideo(); showAlbums = true } label: {
+                    chip(albumText, on: !g.sources.isEmpty, arrow: true)
                 }
+                .buttonStyle(.plain)
             }
         }
+    }
+
+    private var albumText: String {
+        guard let first = g.sources.first else { return "Albüm" }
+        return g.sources.count == 1 ? shorten(g.name(.album(first))) : "\(g.sources.count) albüm"
     }
 
     private func shorten(_ t: String) -> String { t.count > 16 ? String(t.prefix(15)) + "…" : t }

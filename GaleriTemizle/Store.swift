@@ -42,10 +42,13 @@ final class Store {
         set { defaults.set(newValue, forKey: "showKept") }
     }
 
-    /// Temizlenen albüm. nil: bütün galeri.
-    var source: String? {
-        get { defaults.string(forKey: "source") }
-        set { defaults.set(newValue, forKey: "source") }
+    /// Temizlenen albümler. Boş: bütün galeri.
+    var sources: Set<String> {
+        get {
+            if let a = defaults.stringArray(forKey: "sources") { return Set(a) }
+            return Set([defaults.string(forKey: "source")].compactMap { $0 })   // 1.3'te tek albüm seçiliyordu
+        }
+        set { defaults.set(Array(newValue), forKey: "sources") }
     }
 
     /// Bir albüm temizlenirken bakılıp tutulanlar. Galerideki "tutulanlar"dan ayrıdır:

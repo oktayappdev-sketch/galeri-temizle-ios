@@ -14,6 +14,8 @@ jobs:
           unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
           sed -i '' 's/var canRead: Bool { .* }/var canRead: Bool { true }/' GaleriTemizle/Gallery.swift
+          sed -i '' 's/showAlbums = false/showAlbums = ProcessInfo.processInfo.environment["ALB"] != nil/' GaleriTemizle/ContentView.swift
+          sed -i '' 's/var out: \[Album\] = \[\]/var out = ["Yıllık", "Aile", "Tatil 2026", "WhatsApp"].map { Album(id: $0, title: $0) }/' GaleriTemizle/Gallery.swift
           D=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl list devices available | grep iPhone | head
           xcrun simctl boot $D &
@@ -25,5 +27,11 @@ jobs:
           xcrun simctl launch $D com.oktayappdevv.galeritemizle
           sleep 25
           xcrun simctl io $D screenshot shot.png
-          sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg
-          echo SHOT-BEGIN; base64 -b 200 -i shot.jpg; echo; echo SHOT-END
+          xcrun simctl terminate $D com.oktayappdevv.galeritemizle
+          SIMCTL_CHILD_ALB=1 xcrun simctl launch $D com.oktayappdevv.galeritemizle
+          sleep 15
+          xcrun simctl io $D screenshot shot2.png
+          for n in shot shot2; do
+            sips -Z 1000 -s format jpeg -s formatOptions 50 $n.png --out $n.jpg
+            echo "BEGIN-$n"; base64 -b 200 -i $n.jpg; echo; echo "END-$n"
+          done
