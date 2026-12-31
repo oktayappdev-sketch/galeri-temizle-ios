@@ -5,7 +5,11 @@ on:
 jobs:
   # Her yüklemede: imzasız derleme (kod derleniyor mu kontrolü + yan yükleme için .ipa)
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-14, macos-26-intel]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - name: Xcode projesini oluştur
@@ -19,7 +23,7 @@ jobs:
           zip -qry GaleriTemizle-imzasiz.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: GaleriTemizle-imzasiz-ipa
+          name: GaleriTemizle-imzasiz-ipa-${{ matrix.os }}
           path: GaleriTemizle-imzasiz.ipa
 
   # Elle başlatılınca: imzala ve App Store Connect'e (TestFlight) yükle.
