@@ -135,6 +135,6 @@ struct SettingsSheet: View {
         if g.albums.isEmpty {
             return "Albüm seçmek için önce Fotoğraflar uygulamasında bir albüm aç. Açtığın albüm burada listelenir."
         }
-        return "Albüme eklenen fotoğraf tutulmuş sayılır. Galeride de durmaya devam eder."
+        return "Buraya atadığın albümdeki fotoğraflar tekrar karşına çıkmaz. Galeride durmaya devam ederler."
     }
 }

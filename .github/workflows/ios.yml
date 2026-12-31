@@ -5,7 +5,7 @@ on:
 jobs:
   # Her yüklemede: imzasız derleme (kod derleniyor mu kontrolü + yan yükleme için .ipa)
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: Xcode projesini oluştur
@@ -27,7 +27,7 @@ jobs:
   testflight:
     if: github.event_name == 'workflow_dispatch'
     needs: build
-    runs-on: macos-15-intel
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
       - name: En yeni Xcode'u seç (App Store iOS 26 SDK istiyor)

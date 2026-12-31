@@ -107,6 +107,14 @@ struct ContentView: View {
                 )) {
                     ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
                 }
+                Picker("Albüm", selection: Binding(
+                    get: { g.source },
+                    set: { v in guard !flying else { return }; stopVideo(); g.setSource(v) }
+                )) {
+                    Text("Bütün galeri").tag(String?.none)
+                    ForEach(g.albums) { a in Text(a.title).tag(String?.some(a.id)) }
+                }
+                .pickerStyle(.menu)
                 Picker("Sıra", selection: Binding(
                     get: { g.sort },
                     set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
@@ -150,6 +158,7 @@ struct ContentView: View {
                     }
                     Text(counterText)
                         .font(.footnote)
+                        .lineLimit(1)
                         .foregroundColor(Palette.muted)
                 }
                 .foregroundColor(.white)
@@ -183,6 +192,7 @@ struct ContentView: View {
         guard g.canRead, g.loaded else { return " " }
         let order = ["en yeni", "en eski", "en büyük"][min(max(g.sort, 0), 2)]
         var parts = ["\(g.remaining) kaldı", order]
+        if let s = g.source { parts.insert(g.name(.album(s)), at: 1) }
         if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
         return parts.joined(separator: " · ")
     }

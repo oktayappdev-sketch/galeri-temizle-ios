@@ -7,6 +7,7 @@ final class Store {
     private(set) var trash: [String]
     /// "Sonra karar ver" denilenler: sıranın sonuna konur.
     private(set) var later: Set<String>
+    private var reviewedCache: [String: Set<String>] = [:]
 
     init() {
         kept = Set(defaults.stringArray(forKey: "kept") ?? [])
@@ -39,6 +40,33 @@ final class Store {
     var showKept: Bool {
         get { defaults.bool(forKey: "showKept") }
         set { defaults.set(newValue, forKey: "showKept") }
+    }
+
+    /// Temizlenen albüm. nil: bütün galeri.
+    var source: String? {
+        get { defaults.string(forKey: "source") }
+        set { defaults.set(newValue, forKey: "source") }
+    }
+
+    /// Bir albüm temizlenirken bakılıp tutulanlar. Galerideki "tutulanlar"dan ayrıdır:
+    /// albüm ilk seçildiğinde içindeki her şey gösterilir.
+    func reviewed(in album: String) -> Set<String> {
+        if let r = reviewedCache[album] { return r }
+        let r = Set(defaults.stringArray(forKey: "reviewed." + album) ?? [])
+        reviewedCache[album] = r
+        return r
+    }
+
+    func setReviewed(_ id: String, in album: String, _ on: Bool) {
+        var r = reviewed(in: album)
+        if on { r.insert(id) } else { r.remove(id) }
+        reviewedCache[album] = r
+        defaults.set(Array(r), forKey: "reviewed." + album)
+    }
+
+    func clearReviewed(in album: String) {
+        reviewedCache[album] = []
+        defaults.removeObject(forKey: "reviewed." + album)
     }
 
     /// Bir kaydırma yönüne atanmış işlem.
