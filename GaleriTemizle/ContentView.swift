@@ -147,7 +147,6 @@ struct ContentView: View {
                     get: { g.showKept },
                     set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
                 ))
-                Button("Ayarlar…") { stopVideo(); showSettings = true }
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -164,6 +163,14 @@ struct ContentView: View {
                 .foregroundColor(.white)
             }
             Spacer()
+            Button { stopVideo(); showSettings = true } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 20, weight: .regular))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Ayarlar")
             Button { stopVideo(); showTrash = true } label: {
                 Image(systemName: "trash")
                     .font(.system(size: 20, weight: .regular))
