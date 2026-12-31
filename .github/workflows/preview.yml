@@ -24,7 +24,5 @@ jobs:
           xcrun simctl launch $D com.oktayappdevv.galeritemizle
           sleep 25
           xcrun simctl io $D screenshot shot.png
-      - uses: actions/upload-artifact@v4
-        with:
-          name: shot
-          path: shot.png
+          sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg
+          echo SHOT-BEGIN; base64 -b 200 -i shot.jpg; echo SHOT-END
