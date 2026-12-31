@@ -27,8 +27,15 @@ final class Gallery: ObservableObject {
     @Published private(set) var loaded = false
     @Published private(set) var images: [String: UIImage] = [:]
     @Published var toast: String?
-    /// Yalnızca iCloud'da olan (telefona indirilmemiş) öğeler: internet kullanmadığımız için gösterilemez.
-    @Published private(set) var cloudOnly: Set<String> = []
+    /// iPhone'un, aslı yalnızca iCloud'da duran öğeleri kullanıcının kendi iCloud'undan indirmesine izin.
+    /// Kapalıyken yalnızca telefondaki dosyalar kullanılır.
+    nonisolated static let allowICloud = false
+    /// Net hâli alınamayan öğeler (aslı iCloud'da ya da indirme başarısız).
+    @Published private(set) var unavailable: Set<String> = []
+    /// Net hâli şu an iCloud'dan inen öğeler.
+    @Published private(set) var downloading: Set<String> = []
+    /// Net hâli gelmiş öğeler; önizlemede kalanlar yeniden istenir.
+    private var sharp: Set<String> = []
 
     /// Her kaydırma yönünün işlemi (Ayarlar'dan değişir).
     @Published private(set) var actions: [SwipeDirection: SwipeAction]
@@ -60,7 +67,7 @@ final class Gallery: ObservableObject {
         let o = PHImageRequestOptions()
         o.deliveryMode = .opportunistic   // önce hızlı önizleme, hemen ardından tam kalite
         o.resizeMode = .fast
-        o.isNetworkAccessAllowed = false  // internet yok: yalnızca telefondaki dosyalar
+        o.isNetworkAccessAllowed = Gallery.allowICloud
         return o
     }()
 
@@ -523,14 +530,31 @@ final class Gallery: ObservableObject {
             requests[id] = nil
         }
         images = images.filter { wanted.contains($0.key) }
+        sharp.formIntersection(wanted)
+        downloading.formIntersection(wanted)
+        unavailable.formIntersection(wanted)
 
-        for a in window where images[a.localIdentifier] == nil && requests[a.localIdentifier] == nil {
+        for a in window where !sharp.contains(a.localIdentifier) && requests[a.localIdentifier] == nil {
             let id = a.localIdentifier
+            let options = imageOptions.copy() as! PHImageRequestOptions
+            // Yalnızca iCloud'dan indirme olunca çağrılır.
+            options.progressHandler = { [weak self] _, _, _, _ in
+                Task { @MainActor in
+                    guard let self, self.requests[id] != nil, !self.downloading.contains(id) else { return }
+                    self.unavailable.remove(id)
+                    self.downloading.insert(id)
+                }
+            }
             requests[id] = manager.requestImage(for: a, targetSize: targetSize, contentMode: .aspectFit,
-                                                options: imageOptions) { [weak self] img, info in
+                                                options: options) { [weak self] img, info in
+                if (info?[PHImageCancelledKey] as? Bool) == true { return }
                 guard let img else {
-                    if (info?[PHImageResultIsInCloudKey] as? Bool) == true {
-                        Task { @MainActor in self?.cloudOnly.insert(id) }
+                    // Net hâli gelmedi: isteği kapat ki sonra yeniden denenebilsin.
+                    Task { @MainActor in
+                        guard let self, self.requests[id] != nil else { return }
+                        self.requests[id] = nil
+                        self.downloading.remove(id)
+                        self.unavailable.insert(id)
                     }
                     return
                 }
@@ -540,7 +564,12 @@ final class Gallery: ObservableObject {
                     // Tam kalite gelmişse önizlemeyle ezme.
                     if degraded, let old = self.images[id], old.size.width >= img.size.width { return }
                     self.images[id] = img
-                    if !degraded { self.requests[id] = nil }
+                    if !degraded {
+                        self.requests[id] = nil
+                        self.sharp.insert(id)
+                        self.downloading.remove(id)
+                        self.unavailable.remove(id)
+                    }
                 }
             }
         }
