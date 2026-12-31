@@ -81,7 +81,6 @@ struct Album: Identifiable, Equatable {
 struct SettingsSheet: View {
     @ObservedObject var g: Gallery
     @Environment(\.dismiss) private var dismiss
-    @State private var showRange = false
 
     var body: some View {
         NavigationStack {
@@ -92,31 +91,6 @@ struct SettingsSheet: View {
                     Text("Kaydırınca")
                 } footer: {
                     Text(note)
-                }
-                Section("Liste") {
-                    Picker("Sıra", selection: Binding(get: { g.sort }, set: { g.setSort($0) })) {
-                        Text("En yeni").tag(0)
-                        Text("En eski").tag(1)
-                        Text("En büyük").tag(2)
-                    }
-                    Picker("Tarih", selection: Binding(
-                        get: { g.sinceCleanup ? 2 : g.dateRange == nil ? 0 : 1 },
-                        set: { v in
-                            switch v {
-                            case 0: g.setDateRange(from: nil, to: nil); g.setSinceCleanup(false)
-                            case 2: g.setSinceCleanup(true)
-                            default: showRange = true
-                            }
-                        }
-                    )) {
-                        Text("Tüm tarihler").tag(0)
-                        if g.lastCleanup != nil { Text("Son temizlikten beri").tag(2) }
-                        Text(rangeText ?? "Tarih seç…").tag(1)
-                    }
-                    if g.dateRange != nil {
-                        Button("Tarihi değiştir…") { showRange = true }
-                    }
-                    Toggle("Tutulanları da göster", isOn: Binding(get: { g.showKept }, set: { g.setShowKept($0) }))
                 }
             }
             .navigationTitle("Ayarlar")
@@ -130,17 +104,7 @@ struct SettingsSheet: View {
         .tint(Palette.green)
         .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
-        .sheet(isPresented: $showRange) {
-            RangeSheet(range: g.dateRange) { g.setDateRange(from: $0, to: $1) }
-        }
         .onAppear { g.loadAlbums() }
-    }
-
-    private var rangeText: String? {
-        guard let r = g.dateRange else { return nil }
-        let f = Date.FormatStyle().day().month(.abbreviated).year()
-        let a = r.lowerBound.formatted(f), b = r.upperBound.formatted(f)
-        return a == b ? a : "\(a) – \(b)"
     }
 
     private func row(_ d: SwipeDirection) -> some View {

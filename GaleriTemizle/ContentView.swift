@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var cardSize = CGSize(width: 320, height: 520)
     @State private var showTrash = false
     @State private var showStats = false
+    @State private var showRange = false
     @State private var showSettings = false
     /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
     @State private var started = false
@@ -64,6 +65,12 @@ struct ContentView: View {
         .foregroundColor(.white)
         .sheet(isPresented: $showStats) { StatsSheet(g: g) }
         .sheet(isPresented: $showSettings) { SettingsSheet(g: g) }
+        .sheet(isPresented: $showRange) {
+            RangeSheet(range: g.dateRange) { from, to in
+                stopVideo()
+                g.setDateRange(from: from, to: to)
+            }
+        }
         .sheet(isPresented: $showTrash, onDismiss: { g.trashChanged() }) {
             TrashView(g: g)
         }
@@ -88,16 +95,16 @@ struct ContentView: View {
 
     // MARK: - Üst kısım
 
-    /// Tek satır: süzgeçler ve simgeler. Sıra ve tarih Ayarlar'da.
+    /// Tek satır: süzgeçler ve simgeler. Sıra ve tarih süzgeç simgesinde.
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             if g.canRead {
                 ForEach(filters, id: \.0) { f in
                     Button {
                         guard !flying, g.filter != f.0 else { return }
                         stopVideo()
                         g.setFilter(f.0)
-                    } label: { tab(f.1, on: g.filter == f.0).fixedSize() }
+                    } label: { tab(f.1, on: g.filter == f.0) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
                 }
@@ -105,17 +112,12 @@ struct ContentView: View {
             }
             Spacer(minLength: 0)
             HStack(spacing: 0) {
+                if g.canRead { listMenu }
                 Button { stopVideo(); showSettings = true } label: {
                     Image(systemName: "gearshape")
                         .font(.system(size: 18, weight: .regular))
                         .foregroundColor(.white)
-                        .frame(width: 38, height: 40)
-                        .overlay(alignment: .topTrailing) {
-                            // Tarih süzgeci açıksa unutulmasın.
-                            if g.effectiveRange != nil {
-                                Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -4, y: 7)
-                            }
-                        }
+                        .frame(width: 34, height: 40)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Ayarlar")
@@ -123,7 +125,7 @@ struct ContentView: View {
                     Image(systemName: "trash")
                         .font(.system(size: 18, weight: .regular))
                         .foregroundColor(.white)
-                        .frame(width: 38, height: 40)
+                        .frame(width: 34, height: 40)
                         .overlay(alignment: .topTrailing) {
                             if g.trashCount > 0 {
                                 Text("\(g.trashCount)")
@@ -162,7 +164,8 @@ struct ContentView: View {
                 ))
             }
         } label: {
-            tab(albumText, on: !g.sources.isEmpty, arrow: true)
+            // Albüm adı değil sayısı yazar: satıra her zaman sığar.
+            tab(g.sources.isEmpty ? "Albüm" : "Albüm \(g.sources.count)", on: !g.sources.isEmpty, arrow: g.sources.isEmpty)
         }
         .staysOpen()
         .accessibilityIdentifier("albumMenu")
@@ -174,21 +177,75 @@ struct ContentView: View {
         g.setSources(ids)
     }
 
-    private var albumText: String {
-        guard let first = g.sources.first else { return "Albüm" }
-        return g.sources.count == 1 ? g.name(.album(first)) : "\(g.sources.count) albüm"
-    }
-
     private func tab(_ text: String, on: Bool, arrow: Bool = false) -> some View {
         HStack(spacing: 3) {
             Text(text)
-                .font(.system(size: 16, weight: on ? .bold : .medium))
+                .font(.system(size: 15, weight: on ? .bold : .medium))
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
             if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
         }
         .foregroundColor(on ? .white : Palette.muted)
         .frame(height: 40)
         .contentShape(Rectangle())
+    }
+
+    /// Sıra, tarih ve tutulanlar.
+    private var listMenu: some View {
+        Menu {
+            Picker("Sıra", selection: Binding(
+                get: { g.sort },
+                set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
+            )) {
+                Text("En yeni").tag(0)
+                Text("En eski").tag(1)
+                Text("En büyük").tag(2)
+            }
+            Picker("Tarih", selection: Binding(
+                get: { g.sinceCleanup ? 2 : g.dateRange == nil ? 0 : 1 },
+                set: { v in
+                    guard !flying else { return }
+                    stopVideo()
+                    switch v {
+                    case 0: g.setDateRange(from: nil, to: nil); g.setSinceCleanup(false)
+                    case 2: g.setSinceCleanup(true)
+                    default: showRange = true
+                    }
+                }
+            )) {
+                Text("Tüm tarihler").tag(0)
+                if g.lastCleanup != nil { Text("Son temizlikten beri").tag(2) }
+                Text(rangeText ?? "Tarih seç…").tag(1)
+            }
+            if g.dateRange != nil {
+                Button("Tarihi değiştir…") { showRange = true }
+            }
+            Divider()
+            Toggle("Tutulanlar", isOn: Binding(
+                get: { g.showKept },
+                set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
+            ))
+        } label: {
+            Image(systemName: "line.3.horizontal.decrease")
+                .font(.system(size: 18, weight: .regular))
+                .foregroundColor(.white)
+                .frame(width: 34, height: 40)
+                .overlay(alignment: .topTrailing) {
+                    // Tarih süzgeci ya da "Tutulanlar" açıksa unutulmasın.
+                    if g.effectiveRange != nil || g.showKept {
+                        Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -2, y: 7)
+                    }
+                }
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Filtre")
+    }
+
+    private var rangeText: String? {
+        guard let r = g.dateRange else { return nil }
+        let f = Date.FormatStyle().day().month(.abbreviated).year()
+        let a = r.lowerBound.formatted(f), b = r.upperBound.formatted(f)
+        return a == b ? a : "\(a) – \(b)"
     }
 
     // MARK: - Kartlar

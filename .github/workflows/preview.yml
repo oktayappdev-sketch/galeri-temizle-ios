@@ -1,0 +1,59 @@
+name: Önizleme
+on:
+  push:
+jobs:
+  shot:
+    strategy:
+      fail-fast: false
+      matrix:
+        cihaz: [iPhone-13-mini, iPhone-16]
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Simülatörde dene
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/x.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/x.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
+          # Yalnızca deneme için: izin verilince örnek albümler oluştur, test hedefi ekle.
+          python3 - <<'P'
+          f='GaleriTemizle/Gallery.swift';s=open(f).read()
+          a='            if canRead { reload() }\n'
+          assert s.count(a)==1
+          s=s.replace(a,'''            try? await PHPhotoLibrary.shared().performChanges {
+                          for (i, n) in ["Yıllık", "Aile", "Tatil 2026", "WhatsApp"].enumerated() {
+                              let r = PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: n)
+                              let all = PHAsset.fetchAssets(with: nil)
+                              if i > 0 && all.count > 2 { r.addAssets([all[0], all[1]] as NSArray) }
+                          }
+                      }
+          '''+a)
+          open(f,'w').write(s)
+          p=open('project.yml').read()
+          p=p.replace('    scheme: {}\n','    scheme:\n      testTargets: [OnizlemeTests]\n')
+          p+='''
+            OnizlemeTests:
+              type: bundle.ui-testing
+              platform: iOS
+              sources: [Onizleme]
+              dependencies:
+                - target: GaleriTemizle
+              settings:
+                base:
+                  GENERATE_INFOPLIST_FILE: YES
+                  PRODUCT_BUNDLE_IDENTIFIER: com.oktayappdevv.onizleme
+          '''
+          open('project.yml','w').write(p)
+          P
+          tail -14 project.yml
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          D=$(xcrun simctl create Deneme com.apple.CoreSimulator.SimDeviceType.${{ matrix.cihaz }})
+          xcodebuild -project GaleriTemizle.xcodeproj -scheme GaleriTemizle -sdk iphonesimulator \
+            -destination "id=$D" -derivedDataPath dd CODE_SIGN_IDENTITY=- test > out.txt 2>&1 || true
+          grep -E 'error:|UIYOK|UIORDER|TEST ' out.txt | head -40
+          for p in /tmp/ui-*.png; do
+            n=$(basename "$p" .png)
+            sips -Z 1000 -s format jpeg -s formatOptions 55 "$p" --out "$n.jpg" >/dev/null
+            echo "BEGIN-$n"; base64 -b 200 -i "$n.jpg"; echo; echo "END-$n"
+          done
