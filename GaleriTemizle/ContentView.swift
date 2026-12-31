@@ -23,8 +23,8 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    /// Üstteki düğmelerin sırası: (filtre no, ad)
-    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (3, "Ekran g."), (2, "Hepsi")]
+    /// Menüdeki sıra: (filtre no, ad). İlk ikisi üstte düğme olarak da durur.
+    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (3, "Ekran görüntüsü"), (2, "Hepsi")]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -106,6 +106,12 @@ struct ContentView: View {
     private var header: some View {
         HStack(alignment: .center) {
             Menu {
+                Picker("Göster", selection: Binding(
+                    get: { g.filter },
+                    set: { f in guard !flying else { return }; stopVideo(); g.setFilter(f) }
+                )) {
+                    ForEach(filters, id: \.0) { f in Text(f.1).tag(f.0) }
+                }
                 Picker("Sıra", selection: Binding(
                     get: { g.sort },
                     set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
@@ -184,23 +190,20 @@ struct ContentView: View {
 
     /// Tek dokunuşla süzme: tür düğmeleri ve albüm.
     private var filterBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
-                ForEach(filters, id: \.0) { f in
-                    Button {
-                        guard !flying, g.filter != f.0 else { return }
-                        stopVideo()
-                        g.setFilter(f.0)
-                    } label: { chip(f.1, on: g.filter == f.0) }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(f.0 == 3 ? "Ekran görüntüsü" : f.1)
-                    .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
-                }
-                Button { stopVideo(); showAlbums = true } label: {
-                    chip(albumText, on: !g.sources.isEmpty, arrow: true)
-                }
+        HStack(spacing: 8) {
+            ForEach(filters.prefix(2), id: \.0) { f in
+                Button {
+                    guard !flying, g.filter != f.0 else { return }
+                    stopVideo()
+                    g.setFilter(f.0)
+                } label: { chip(f.1, on: g.filter == f.0) }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
             }
+            Button { stopVideo(); showAlbums = true } label: {
+                chip(albumText, on: !g.sources.isEmpty, arrow: true)
+            }
+            .buttonStyle(.plain)
         }
     }
 
@@ -219,8 +222,9 @@ struct ContentView: View {
             if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
         }
         .foregroundColor(on ? .black : .white)
-        .padding(.horizontal, 9)
-        .frame(height: 34)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity)
+        .frame(height: 38)
         .background(on ? Color.white : Palette.card, in: Capsule())
         .contentShape(Capsule())
     }
@@ -231,7 +235,10 @@ struct ContentView: View {
 
     private var orderText: String {
         guard g.canRead, g.loaded else { return " " }
-        var parts = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
+        var parts: [String] = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
+        // Üstte düğmesi olmayan türler burada yazar.
+        if g.filter == 3 { parts.insert("Ekran görüntüsü", at: 0) }
+        if g.filter == 2 { parts.insert("Hepsi", at: 0) }
         if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
         return parts.joined(separator: " · ")
     }
