@@ -41,6 +41,15 @@ final class Store {
         set { defaults.set(newValue, forKey: "showKept") }
     }
 
+    /// Bir kaydırma yönüne atanmış işlem.
+    func action(_ d: SwipeDirection) -> SwipeAction {
+        defaults.string(forKey: "swipe." + d.rawValue).flatMap { SwipeAction(code: $0) } ?? d.defaultAction
+    }
+
+    func setAction(_ d: SwipeDirection, _ a: SwipeAction) {
+        defaults.set(a.code, forKey: "swipe." + d.rawValue)
+    }
+
     /// Son kalıcı silme zamanı.
     var lastCleanup: Date? { defaults.object(forKey: "lastCleanup") as? Date }
 

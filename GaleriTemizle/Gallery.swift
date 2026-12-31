@@ -30,6 +30,11 @@ final class Gallery: ObservableObject {
     /// Yalnızca iCloud'da olan (telefona indirilmemiş) öğeler: internet kullanmadığımız için gösterilemez.
     @Published private(set) var cloudOnly: Set<String> = []
 
+    /// Her kaydırma yönünün işlemi (Ayarlar'dan değişir).
+    @Published private(set) var actions: [SwipeDirection: SwipeAction]
+    /// Kullanıcının galeride açtığı, içine ekleme yapılabilen albümler.
+    @Published private(set) var albums: [Album] = []
+
     let store: Store
     let manager = PHCachingImageManager()
     private var requests: [String: PHImageRequestID] = [:]
@@ -53,6 +58,7 @@ final class Gallery: ObservableObject {
     init() {
         let s = Store()
         store = s
+        actions = Dictionary(uniqueKeysWithValues: SwipeDirection.allCases.map { ($0, s.action($0)) })
         filter = s.filter
         trashCount = s.trash.count
         sort = s.sort
@@ -88,6 +94,7 @@ final class Gallery: ObservableObject {
 
     func reload() {
         guard canRead else { return }
+        loadAlbums()
         let sort = sort
         let range = effectiveRange
         let f = filter
@@ -163,13 +170,99 @@ final class Gallery: ObservableObject {
         prefetch()
     }
 
+    // MARK: - Kaydırma ayarları ve albümler
+
+    func action(_ d: SwipeDirection) -> SwipeAction { actions[d] ?? d.defaultAction }
+
+    func setAction(_ d: SwipeDirection, _ a: SwipeAction) {
+        actions[d] = a
+        store.setAction(d, a)
+    }
+
+    func loadAlbums() {
+        guard canRead else { return }
+        var out: [Album] = []
+        PHAssetCollection.fetchAssetCollections(with: .album, subtype: .albumRegular, options: nil)
+            .enumerateObjects { c, _, _ in
+                if c.canPerform(.addContent) {
+                    out.append(Album(id: c.localIdentifier, title: c.localizedTitle ?? "Adsız albüm"))
+                }
+            }
+        out.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        if out != albums { albums = out }
+    }
+
+    func name(_ a: SwipeAction) -> String {
+        switch a {
+        case .trash: return "Sil"
+        case .keep: return "Tut"
+        case .favorite: return "Favori"
+        case .later: return "Sonra"
+        case .off: return "Kapalı"
+        case .album(let id): return albums.first { $0.id == id }?.title ?? "Albüm bulunamadı"
+        }
+    }
+
+    private func collection(_ id: String) -> PHAssetCollection? {
+        PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [id], options: nil).firstObject
+    }
+
+    private func isIn(_ a: PHAsset, album id: String) -> Bool {
+        var found = false
+        PHAssetCollection.fetchAssetCollectionsContaining(a, with: .album, options: nil)
+            .enumerateObjects { c, _, stop in
+                if c.localIdentifier == id { found = true; stop.pointee = true }
+            }
+        return found
+    }
+
+    private func add(_ a: PHAsset, to c: PHAssetCollection, decision: UUID) {
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetCollectionChangeRequest(for: c)?.addAssets([a] as NSArray)
+        }) { ok, _ in
+            if !ok { Task { @MainActor in self.addFailed(decision) } }
+        }
+    }
+
+    /// Albüme eklenemeyen fotoğraf tutulmuş sayılmaz, sıraya geri döner.
+    private func addFailed(_ decision: UUID) {
+        guard let i = history.firstIndex(where: { $0.id == decision }) else { return }
+        let d = history.remove(at: i)
+        store.forget(d.asset.localIdentifier)
+        store.setLater(d.asset.localIdentifier, d.wasLater)
+        // Ön karta dokunma: o sırada kaydırılıyor olabilir.
+        queue.insert(d.asset, at: min(pos + 1, queue.count))
+        prefetch()
+        show("Albüme eklenemedi")
+    }
+
+    private func remove(_ a: PHAsset, from c: PHAssetCollection) {
+        PHPhotoLibrary.shared().performChanges({
+            PHAssetCollectionChangeRequest(for: c)?.removeAssets([a] as NSArray)
+        }) { ok, _ in
+            if !ok { Task { @MainActor in self.show("Albümden çıkarılamadı") } }
+        }
+    }
+
     // MARK: - Kararlar
 
-    func decide(_ kind: Decision.Kind) {
+    func decide(_ kind: SwipeAction) {
         guard let a = current else { return }
         let id = a.localIdentifier
         let wasLater = store.later.contains(id)
+        let decision = UUID()
+        var wasInAlbum = false
         switch kind {
+        case .off: return
+        case .album(let albumId):
+            guard let c = collection(albumId) else {
+                loadAlbums()
+                show("Albüm bulunamadı. Ayarlar'dan yeniden seç")
+                return
+            }
+            wasInAlbum = isIn(a, album: albumId)
+            store.keep(id)
+            if !wasInAlbum { add(a, to: c, decision: decision) }
         case .trash: store.toTrash(id)
         case .keep: store.keep(id)
         case .favorite:
@@ -179,12 +272,14 @@ final class Gallery: ObservableObject {
             store.setLater(id, true)
             queue.append(a)
         }
-        history.append(Decision(asset: a, kind: kind, wasFavorite: a.isFavorite, wasLater: wasLater))
+        history.append(Decision(id: decision, asset: a, kind: kind, wasFavorite: a.isFavorite,
+                                wasLater: wasLater, wasInAlbum: wasInAlbum))
         pos += 1
         trashCount = store.trash.count
         prefetch()
         if kind == .favorite { show("★ Favorilere eklendi") }
         if kind == .later { show("Sona alındı") }
+        if case .album = kind { show("\(name(kind)) albümüne eklendi") }
     }
 
     func undo() {
@@ -192,6 +287,9 @@ final class Gallery: ObservableObject {
         let id = d.asset.localIdentifier
         store.forget(id)
         if d.kind == .favorite && !d.wasFavorite { setFavorite(d.asset, false) }
+        if case .album(let albumId) = d.kind, !d.wasInAlbum, let c = collection(albumId) {
+            remove(d.asset, from: c)
+        }
         if d.kind == .later, let i = queue.lastIndex(where: { $0.localIdentifier == id }), i >= pos {
             queue.remove(at: i)
         }
@@ -361,9 +459,10 @@ func formatBytes(_ b: Int64) -> String {
 
 /// Bir kaydırma kararı (geri alma için saklanır).
 struct Decision {
-    enum Kind { case trash, keep, favorite, later }
+    let id: UUID
     let asset: PHAsset
-    let kind: Kind
+    let kind: SwipeAction
     let wasFavorite: Bool
     let wasLater: Bool
+    let wasInAlbum: Bool
 }

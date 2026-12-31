@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var showTrash = false
     @State private var showRange = false
     @State private var showStats = false
+    @State private var showSettings = false
     /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
     @State private var started = false
 
@@ -66,6 +67,7 @@ struct ContentView: View {
         .animation(.easeInOut(duration: 0.15), value: g.toast)
         .foregroundColor(.white)
         .sheet(isPresented: $showStats) { StatsSheet(g: g) }
+        .sheet(isPresented: $showSettings) { SettingsSheet(g: g) }
         .sheet(isPresented: $showRange) {
             RangeSheet(range: g.dateRange) { from, to in
                 stopVideo()
@@ -137,6 +139,7 @@ struct ContentView: View {
                     get: { g.showKept },
                     set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
                 ))
+                Button("Ayarlar…") { stopVideo(); showSettings = true }
             } label: {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 4) {
@@ -266,19 +269,19 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(14)
             }
-            stamp("TUT", Palette.green, angle: -15)
+            swipeStamp(.right, angle: -15)
                 .opacity(drag.width > 0 ? fx : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(24)
-            stamp("SİL", Palette.red, angle: 15)
+            swipeStamp(.left, angle: 15)
                 .opacity(drag.width < 0 ? fx : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(24)
-            stamp("★ FAVORİ", Palette.yellow, angle: 0)
+            swipeStamp(.up, angle: 0)
                 .opacity(drag.height < 0 ? fy : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(40)
-            stamp("SONRA", Palette.muted, angle: 0)
+            swipeStamp(.down, angle: 0)
                 .opacity(drag.height > 0 ? fy : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(40)
@@ -298,16 +301,16 @@ struct ContentView: View {
                     let px = v.predictedEndTranslation.width, py = v.predictedEndTranslation.height
                     if abs(dy) > abs(dx) {
                         if dy < -h * 0.2 || (py < -h * 0.6 && dy < -h * 0.06) {
-                            fly(.favorite)
+                            fly(.up)
                         } else if dy > h * 0.2 || (py > h * 0.6 && dy > h * 0.06) {
-                            fly(.later)
+                            fly(.down)
                         } else {
                             withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = .zero }
                         }
                     } else if dx > w * 0.3 || (px > w * 0.8 && dx > w * 0.08) {
-                        fly(.keep)
+                        fly(.right)
                     } else if dx < -w * 0.3 || (px < -w * 0.8 && dx < -w * 0.08) {
-                        fly(.trash)
+                        fly(.left)
                     } else {
                         withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = .zero }
                     }
@@ -344,9 +347,25 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
 
+    @ViewBuilder
+    private func swipeStamp(_ d: SwipeDirection, angle: Double) -> some View {
+        let a = g.action(d)
+        let up = g.name(a).uppercased(with: Locale(identifier: "tr_TR"))
+        switch a {
+        case .trash: stamp(up, Palette.red, angle: angle)
+        case .keep: stamp(up, Palette.green, angle: angle)
+        case .favorite: stamp("★ " + up, Palette.yellow, angle: angle)
+        case .later: stamp(up, Palette.muted, angle: angle)
+        case .album: stamp("+ " + g.name(a), Palette.blue, angle: angle)
+        case .off: EmptyView()
+        }
+    }
+
     private func stamp(_ text: String, _ color: Color, angle: Double) -> some View {
         Text(text)
             .font(.system(size: 30, weight: .heavy))
+            .lineLimit(1)
+            .minimumScaleFactor(0.5)
             .foregroundColor(color)
             .padding(.horizontal, 14).padding(.vertical, 4)
             .background(.black.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
@@ -360,6 +379,7 @@ struct ContentView: View {
             Button { stopVideo(); showStats = true } label: {
                 Text(statsText)
                     .font(.footnote)
+                    .lineLimit(1)
                     .foregroundColor(Palette.muted)
                     .frame(maxHeight: .infinity)
             }
@@ -381,7 +401,10 @@ struct ContentView: View {
     }
 
     private var statsText: String {
-        if g.deletedCount == 0 { return "← sil · tut →   ↑ favori · ↓ sonra" }
+        if g.deletedCount == 0 {
+            return SwipeDirection.allCases.filter { g.action($0) != .off }
+                .map { "\($0.arrow) \(g.name(g.action($0)))" }.joined(separator: " · ")
+        }
         return "\(g.deletedCount) silindi · \(formatBytes(g.freedBytes)) açıldı  ›"
     }
 
@@ -436,16 +459,21 @@ struct ContentView: View {
 
     // MARK: - Eylemler
 
-    private func fly(_ kind: Decision.Kind) {
+    private func fly(_ d: SwipeDirection) {
         guard !flying, g.current != nil else { return }
+        let kind = g.action(d)
+        guard kind != .off else {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { drag = .zero }
+            return
+        }
         flying = true
         stopVideo()
         let target: CGSize
-        switch kind {
-        case .trash: target = CGSize(width: -cardSize.width * 1.4, height: 0)
-        case .keep: target = CGSize(width: cardSize.width * 1.4, height: 0)
-        case .favorite: target = CGSize(width: 0, height: -cardSize.height * 1.3)
-        case .later: target = CGSize(width: 0, height: cardSize.height * 1.3)
+        switch d {
+        case .left: target = CGSize(width: -cardSize.width * 1.4, height: 0)
+        case .right: target = CGSize(width: cardSize.width * 1.4, height: 0)
+        case .up: target = CGSize(width: 0, height: -cardSize.height * 1.3)
+        case .down: target = CGSize(width: 0, height: cardSize.height * 1.3)
         }
         withAnimation(.easeIn(duration: 0.2)) { drag = target }
         Task { @MainActor in
@@ -591,6 +619,7 @@ struct StatsSheet: View {
                 row("Çöpe atılan", "\(count(.trash))")
                 row("Tutulan", "\(count(.keep))")
                 row("Favori", "\(count(.favorite))")
+                if albumCount > 0 { row("Albüme eklenen", "\(albumCount)") }
                 row("Açılan yer", formatBytes(g.sessionFreed))
             }
 
@@ -607,7 +636,11 @@ struct StatsSheet: View {
         .onAppear(perform: readStorage)
     }
 
-    private func count(_ k: Decision.Kind) -> Int { g.history.filter { $0.kind == k }.count }
+    private func count(_ k: SwipeAction) -> Int { g.history.filter { $0.kind == k }.count }
+
+    private var albumCount: Int {
+        g.history.filter { if case .album = $0.kind { return true } else { return false } }.count
+    }
 
     private var lastText: String {
         guard let d = g.lastCleanup else { return "henüz yok" }
