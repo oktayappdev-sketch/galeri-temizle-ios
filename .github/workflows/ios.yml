@@ -5,15 +5,16 @@ on:
 jobs:
   # Her yüklemede: imzasız derleme (kod derleniyor mu kontrolü + yan yükleme için .ipa)
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-15, macos-15-intel, macos-14, macos-26-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Xcode projesini oluştur
-        run: brew install xcodegen && xcodegen generate
+        # Hazır sürüm: brew bu Mac türünde çok uzun sürüyor.
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: Derle (imzasız)
         run: |
           xcodebuild -project GaleriTemizle.xcodeproj -target GaleriTemizle \
@@ -23,7 +24,7 @@ jobs:
           zip -qry GaleriTemizle-imzasiz.ipa Payload
       - uses: actions/upload-artifact@v4
         with:
-          name: GaleriTemizle-imzasiz-ipa-${{ matrix.os }}
+          name: GaleriTemizle-imzasiz-ipa
           path: GaleriTemizle-imzasiz.ipa
 
   # Elle başlatılınca: imzala ve App Store Connect'e (TestFlight) yükle.
@@ -31,7 +32,7 @@ jobs:
   testflight:
     if: github.event_name == 'workflow_dispatch'
     needs: build
-    runs-on: macos-26
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: En yeni Xcode'u seç (App Store iOS 26 SDK istiyor)
@@ -42,7 +43,12 @@ jobs:
           sudo xcode-select -s "$X"
           xcodebuild -version
       - name: Xcode projesini oluştur
-        run: brew install xcodegen && xcodegen generate
+        # Hazır sürüm: brew bu Mac türünde çok uzun sürüyor.
+        run: |
+          curl -sfL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.45.4/xcodegen.zip
+          echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
       - name: API anahtarını yerleştir
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
