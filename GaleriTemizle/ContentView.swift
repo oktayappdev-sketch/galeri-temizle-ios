@@ -181,7 +181,7 @@ struct ContentView: View {
     /// Tek dokunuşla süzme: tür düğmeleri ve albüm.
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
+            HStack(spacing: 5) {
                 ForEach(filters, id: \.0) { f in
                     Button {
                         guard !flying, g.filter != f.0 else { return }
@@ -217,7 +217,7 @@ struct ContentView: View {
             if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
         }
         .foregroundColor(on ? .black : .white)
-        .padding(.horizontal, 11)
+        .padding(.horizontal, 9)
         .frame(height: 34)
         .background(on ? Color.white : Palette.card, in: Capsule())
         .contentShape(Capsule())

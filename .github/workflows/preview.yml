@@ -13,11 +13,12 @@ jobs:
           echo "090ec29491aad50aec10631bf6e62253fed733c50f3aab0f5ffc86bc170bdbef  $RUNNER_TEMP/x.zip" | shasum -a 256 -c -
           unzip -q "$RUNNER_TEMP/x.zip" -d "$RUNNER_TEMP"
           "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+          sed -i '' 's/var canRead: Bool { .* }/var canRead: Bool { true }/' GaleriTemizle/Gallery.swift
           D=$(xcrun simctl list devices available | grep -E '^ +iPhone' | head -1 | grep -oE '[0-9A-F-]{36}')
           xcrun simctl list devices available | grep iPhone | head
           xcrun simctl boot $D &
           xcodebuild -project GaleriTemizle.xcodeproj -scheme GaleriTemizle -configuration Debug -sdk iphonesimulator \
-            -destination "id=$D" -derivedDataPath dd CODE_SIGNING_ALLOWED=NO build | tail -3
+            -destination "id=$D" -derivedDataPath dd CODE_SIGN_IDENTITY=- build | tail -3
           xcrun simctl bootstatus $D
           xcrun simctl install $D dd/Build/Products/Debug-iphonesimulator/GaleriTemizle.app
           xcrun simctl privacy $D grant photos com.oktayappdevv.galeritemizle
@@ -25,4 +26,4 @@ jobs:
           sleep 25
           xcrun simctl io $D screenshot shot.png
           sips -Z 1000 -s format jpeg -s formatOptions 50 shot.png --out shot.jpg
-          echo SHOT-BEGIN; base64 -b 200 -i shot.jpg; echo SHOT-END
+          echo SHOT-BEGIN; base64 -b 200 -i shot.jpg; echo; echo SHOT-END
