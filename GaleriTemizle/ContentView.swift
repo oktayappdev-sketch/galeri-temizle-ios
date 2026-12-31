@@ -97,13 +97,13 @@ struct ContentView: View {
 
     /// Yazısız üst satır: süzgeç, ayarlar, çöp kutusu.
     private var header: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             if g.canRead {
                 Button { withAnimation(.easeOut(duration: 0.15)) { showFilter.toggle() } } label: {
                     icon("line.3.horizontal.decrease")
                         .overlay(alignment: .topTrailing) {
                             if filterOn {
-                                Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -3, y: 6)
+                                Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -7, y: 9)
                             }
                         }
                 }
@@ -123,7 +123,7 @@ struct ContentView: View {
                                 .foregroundColor(.white)
                                 .padding(.horizontal, 4).padding(.vertical, 1)
                                 .background(Palette.red, in: Capsule())
-                                .offset(x: 3, y: 1)
+                                .offset(x: -1, y: 3)
                         }
                     }
             }
@@ -136,7 +136,7 @@ struct ContentView: View {
         Image(systemName: name)
             .font(.system(size: 16, weight: .regular))
             .foregroundColor(.white)
-            .frame(width: 36, height: 34)
+            .frame(width: 44, height: 40)   // küçük simge, rahat dokunma alanı
             .contentShape(Rectangle())
     }
 
@@ -161,7 +161,7 @@ struct ContentView: View {
                 showRange = true
             })
             .padding(.leading, 12)
-            .padding(.top, 38)
+            .padding(.top, 42)
         }
         .transition(.opacity)
     }

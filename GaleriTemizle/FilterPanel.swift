@@ -68,11 +68,11 @@ struct FilterPanel: View {
     private func chip(_ text: String, _ on: Bool, _ label: String? = nil, action: @escaping () -> Void) -> some View {
         Button { if willChange() { action() } } label: {
             Text(text)
-                .font(.system(size: 13, weight: on ? .semibold : .regular))
+                .font(.system(size: 14, weight: on ? .semibold : .regular))
                 .lineLimit(1)
                 .foregroundColor(on ? .black : .white)
-                .padding(.horizontal, 11)
-                .frame(height: 30)
+                .padding(.horizontal, 12)
+                .frame(height: 34)
                 .background(on ? Color.white : Palette.grey, in: Capsule())
                 .contentShape(Capsule())
         }
