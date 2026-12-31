@@ -11,6 +11,7 @@ struct ContentView: View {
     @State private var cardSize = CGSize(width: 320, height: 520)
     @State private var showTrash = false
     @State private var showStats = false
+    @State private var showFilter = false
     @State private var showRange = false
     @State private var showSettings = false
     /// Gizlilik: açılışta fotoğraf yerine "Başla" kartı.
@@ -22,14 +23,11 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    /// Üstteki düğmeler: (filtre no, ad). Ekran görüntüleri Albüm listesinde seçilir.
-    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (2, "Hepsi")]
-
     var body: some View {
         ZStack(alignment: .bottom) {
             Palette.bg.ignoresSafeArea()
             VStack(spacing: 0) {
-                header.padding(.bottom, 4)
+                header.padding(.bottom, 2)
 
                 if !g.canRead {
                     permissionView
@@ -50,6 +48,8 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 12)
+
+            if showFilter { filterPanel }
 
             if let t = g.toast {
                 Text(t)
@@ -81,7 +81,7 @@ struct ContentView: View {
                 if g.canRead && !flying { g.reload() }
             } else {
                 stopVideo()
-                if p == .background { started = false }
+                if p == .background { started = false; showFilter = false }
             }
         }
         .onChange(of: g.current?.localIdentifier) { _ in stopVideo() }
@@ -95,157 +95,75 @@ struct ContentView: View {
 
     // MARK: - Üst kısım
 
-    /// Tek satır: süzgeçler ve simgeler. Sıra ve tarih süzgeç simgesinde.
+    /// Yazısız üst satır: süzgeç, ayarlar, çöp kutusu.
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 4) {
             if g.canRead {
-                ForEach(filters, id: \.0) { f in
-                    Button {
-                        guard !flying, g.filter != f.0 else { return }
-                        stopVideo()
-                        g.setFilter(f.0)
-                    } label: { tab(f.1, on: g.filter == f.0) }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(g.filter == f.0 ? .isSelected : [])
-                }
-                albumMenu
-            }
-            Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                if g.canRead { listMenu }
-                Button { stopVideo(); showSettings = true } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundColor(.white)
-                        .frame(width: 34, height: 40)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Ayarlar")
-                Button { stopVideo(); showTrash = true } label: {
-                    Image(systemName: "trash")
-                        .font(.system(size: 18, weight: .regular))
-                        .foregroundColor(.white)
-                        .frame(width: 34, height: 40)
+                Button { withAnimation(.easeOut(duration: 0.15)) { showFilter.toggle() } } label: {
+                    icon("line.3.horizontal.decrease")
                         .overlay(alignment: .topTrailing) {
-                            if g.trashCount > 0 {
-                                Text("\(g.trashCount)")
-                                    .font(.system(size: 11, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Palette.red, in: Capsule())
-                                    .offset(x: 2, y: 2)
+                            if filterOn {
+                                Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -3, y: 6)
                             }
                         }
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel("Filtre")
             }
-        }
-    }
-
-    /// Birden fazla albüm işaretlenebilir; işaretledikçe açık kalır.
-    private var albumMenu: some View {
-        Menu {
-            Toggle("Bütün galeri", isOn: Binding(
-                get: { g.sources.isEmpty },
-                set: { _ in pickAlbums([]) }
-            ))
-            Divider()
-            if !g.filterAlbums.isEmpty {
-                let all = Set(g.filterAlbums.map { $0.id })
-                Toggle("Hepsi", isOn: Binding(
-                    get: { g.sources == all },
-                    set: { on in pickAlbums(on ? all : []) }
-                ))
-            }
-            ForEach(g.filterAlbums) { a in
-                Toggle(a.title, isOn: Binding(
-                    get: { g.sources.contains(a.id) },
-                    set: { on in pickAlbums(on ? g.sources.union([a.id]) : g.sources.subtracting([a.id])) }
-                ))
-            }
-        } label: {
-            // Albüm adı değil sayısı yazar: satıra her zaman sığar.
-            tab(g.sources.isEmpty ? "Albüm" : "Albüm \(g.sources.count)", on: !g.sources.isEmpty, arrow: g.sources.isEmpty)
-        }
-        .staysOpen()
-        .accessibilityIdentifier("albumMenu")
-    }
-
-    private func pickAlbums(_ ids: Set<String>) {
-        guard !flying else { return }
-        stopVideo()
-        g.setSources(ids)
-    }
-
-    private func tab(_ text: String, on: Bool, arrow: Bool = false) -> some View {
-        HStack(spacing: 3) {
-            Text(text)
-                .font(.system(size: 15, weight: on ? .bold : .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
-        }
-        .foregroundColor(on ? .white : Palette.muted)
-        .frame(height: 40)
-        .contentShape(Rectangle())
-    }
-
-    /// Sıra, tarih ve tutulanlar.
-    private var listMenu: some View {
-        Menu {
-            Picker("Sıra", selection: Binding(
-                get: { g.sort },
-                set: { v in guard !flying else { return }; stopVideo(); g.setSort(v) }
-            )) {
-                Text("En yeni").tag(0)
-                Text("En eski").tag(1)
-                Text("En büyük").tag(2)
-            }
-            Picker("Tarih", selection: Binding(
-                get: { g.sinceCleanup ? 2 : g.dateRange == nil ? 0 : 1 },
-                set: { v in
-                    guard !flying else { return }
-                    stopVideo()
-                    switch v {
-                    case 0: g.setDateRange(from: nil, to: nil); g.setSinceCleanup(false)
-                    case 2: g.setSinceCleanup(true)
-                    default: showRange = true
+            Spacer()
+            Button { stopVideo(); showFilter = false; showSettings = true } label: { icon("gearshape") }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Ayarlar")
+            Button { stopVideo(); showFilter = false; showTrash = true } label: {
+                icon("trash")
+                    .overlay(alignment: .topTrailing) {
+                        if g.trashCount > 0 {
+                            Text("\(g.trashCount)")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 4).padding(.vertical, 1)
+                                .background(Palette.red, in: Capsule())
+                                .offset(x: 3, y: 1)
+                        }
                     }
-                }
-            )) {
-                Text("Tüm tarihler").tag(0)
-                if g.lastCleanup != nil { Text("Son temizlikten beri").tag(2) }
-                Text(rangeText ?? "Tarih seç…").tag(1)
             }
-            if g.dateRange != nil {
-                Button("Tarihi değiştir…") { showRange = true }
-            }
-            Divider()
-            Toggle("Tutulanlar", isOn: Binding(
-                get: { g.showKept },
-                set: { v in guard !flying else { return }; stopVideo(); g.setShowKept(v) }
-            ))
-        } label: {
-            Image(systemName: "line.3.horizontal.decrease")
-                .font(.system(size: 18, weight: .regular))
-                .foregroundColor(.white)
-                .frame(width: 34, height: 40)
-                .overlay(alignment: .topTrailing) {
-                    // Tarih süzgeci ya da "Tutulanlar" açıksa unutulmasın.
-                    if g.effectiveRange != nil || g.showKept {
-                        Circle().fill(Palette.green).frame(width: 7, height: 7).offset(x: -2, y: 7)
-                    }
-                }
-                .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .accessibilityLabel("Çöp kutusu")
         }
-        .accessibilityLabel("Filtre")
     }
 
-    private var rangeText: String? {
-        guard let r = g.dateRange else { return nil }
-        let f = Date.FormatStyle().day().month(.abbreviated).year()
-        let a = r.lowerBound.formatted(f), b = r.upperBound.formatted(f)
-        return a == b ? a : "\(a) – \(b)"
+    private func icon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 16, weight: .regular))
+            .foregroundColor(.white)
+            .frame(width: 36, height: 34)
+            .contentShape(Rectangle())
+    }
+
+    /// Varsayılandan farklı bir süzgeç açık mı? Simgede yeşil nokta gösterir.
+    private var filterOn: Bool {
+        g.filter != 0 || !g.sources.isEmpty || g.effectiveRange != nil || g.showKept
+    }
+
+    private var filterPanel: some View {
+        ZStack(alignment: .topLeading) {
+            // Panelin dışına dokununca kapanır.
+            Color.black.opacity(0.001)
+                .ignoresSafeArea()
+                .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { showFilter = false } }
+                .accessibilityLabel("Kapat")
+            FilterPanel(g: g, willChange: {
+                guard !flying else { return false }
+                stopVideo()
+                return true
+            }, onPickDates: {
+                showFilter = false
+                showRange = true
+            })
+            .padding(.leading, 12)
+            .padding(.top, 38)
+        }
+        .transition(.opacity)
     }
 
     // MARK: - Kartlar
@@ -450,9 +368,11 @@ struct ContentView: View {
 
     private var infoText: String {
         guard let c = g.current else { return "İstatistik" }
-        var parts = ["\(g.remaining) kaldı"]
+        var parts = ["\(g.remaining)"]
         if let d = c.creationDate {
-            parts.append(d.formatted(Date.FormatStyle().day().month(.abbreviated).year()))
+            let f = Date.FormatStyle().day().month(.abbreviated)
+            let thisYear = Calendar.current.isDate(d, equalTo: Date(), toGranularity: .year)
+            parts.append(d.formatted(thisYear ? f : f.year()))
         }
         if let b = g.currentBytes { parts.append(formatBytes(b)) }
         return parts.joined(separator: " · ")
@@ -721,18 +641,6 @@ struct StatsSheet: View {
         if let v = try? url.resourceValues(forKeys: keys) {
             free = v.volumeAvailableCapacityForImportantUsage ?? 0
             total = Int64(v.volumeTotalCapacity ?? 0)
-        }
-    }
-}
-
-private extension View {
-    /// Menü seçim yapınca kapanmasın (iOS 16.4 ve sonrası).
-    @ViewBuilder
-    func staysOpen() -> some View {
-        if #available(iOS 16.4, *) {
-            menuActionDismissBehavior(.disabled)
-        } else {
-            self
         }
     }
 }
