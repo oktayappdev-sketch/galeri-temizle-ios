@@ -23,8 +23,8 @@ struct ContentView: View {
     @State private var ended = false
     @State private var loadingVideo = false
 
-    /// Menüdeki sıra: (filtre no, ad). İlk ikisi üstte düğme olarak da durur.
-    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (3, "Ekran görüntüsü"), (2, "Hepsi")]
+    /// Menüdeki sıra: (filtre no, ad). İlk üçü üstte düğme olarak da durur.
+    private let filters: [(Int, String)] = [(0, "Fotoğraf"), (1, "Video"), (2, "Hepsi"), (3, "Ekran görüntüsü")]
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -191,7 +191,7 @@ struct ContentView: View {
     /// Tek dokunuşla süzme: tür düğmeleri ve albüm.
     private var filterBar: some View {
         HStack(spacing: 8) {
-            ForEach(filters.prefix(2), id: \.0) { f in
+            ForEach(filters.prefix(3), id: \.0) { f in
                 Button {
                     guard !flying, g.filter != f.0 else { return }
                     stopVideo()
@@ -222,8 +222,8 @@ struct ContentView: View {
             if arrow { Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)) }
         }
         .foregroundColor(on ? .black : .white)
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 12)
+        .frame(maxWidth: arrow ? .infinity : nil)   // albüm adı kalan yeri kullanır
         .frame(height: 38)
         .background(on ? Color.white : Palette.card, in: Capsule())
         .contentShape(Capsule())
@@ -236,9 +236,8 @@ struct ContentView: View {
     private var orderText: String {
         guard g.canRead, g.loaded else { return " " }
         var parts: [String] = [["En yeni", "En eski", "En büyük"][min(max(g.sort, 0), 2)]]
-        // Üstte düğmesi olmayan türler burada yazar.
+        // Üstte düğmesi olmadığı için burada yazar.
         if g.filter == 3 { parts.insert("Ekran görüntüsü", at: 0) }
-        if g.filter == 2 { parts.insert("Hepsi", at: 0) }
         if g.sinceCleanup { parts.append("son temizlikten beri") } else if let r = rangeText { parts.append(r) }
         return parts.joined(separator: " · ")
     }
